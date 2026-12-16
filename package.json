@@ -1,0 +1,13 @@
+{
+  "name": "carnet-moto",
+  "private": true,
+  "type": "module",
+  "description": "Outils de test uniquement : l'application n'a ni dépendance ni build.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:navigateur": "node --test tests/navigateur/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}

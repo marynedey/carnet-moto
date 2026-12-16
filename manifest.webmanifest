@@ -1,0 +1,26 @@
+{
+  "name": "Carnet moto",
+  "short_name": "Moto",
+  "description": "Entretien de la chaîne, pression des pneus et pleins de ma moto.",
+  "lang": "fr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "categories": ["utilities", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Plein d'essence", "short_name": "Plein", "url": "./#/noter/plein", "icons": [{ "src": "icons/raccourci-plein.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" }] },
+    { "name": "Graissage de la chaîne", "short_name": "Graissage", "url": "./#/noter/graissage", "icons": [{ "src": "icons/raccourci-graissage.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" }] },
+    { "name": "Nettoyage + graissage", "short_name": "Nettoyage", "url": "./#/noter/nettoyage", "icons": [{ "src": "icons/raccourci-nettoyage.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" }] },
+    { "name": "Pression des pneus", "short_name": "Pneus", "url": "./#/noter/pression", "icons": [{ "src": "icons/raccourci-pression.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" }] }
+  ]
+}

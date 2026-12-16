@@ -1,0 +1,205 @@
+// Logique du carnet, sans dépendance au navigateur (testée avec `node --test`).
+// Le carnet est un fichier CSV (séparateur « ; », virgule décimale : il s'ouvre tel quel dans Excel) :
+//   date;type;km;litres;prix;note
+//   2026-12-16;plein;12450;12,5;24,30;
+//   2026-12-10;graissage;12100;;;
+
+export const TYPES = {
+  graissage: { id: 'graissage', nom: 'Graissage', long: 'Chaîne graissée', titre: 'Graissage de la chaîne' },
+  nettoyage: { id: 'nettoyage', nom: 'Nettoyage', long: 'Chaîne nettoyée + graissée', titre: 'Nettoyage + graissage de la chaîne' },
+  pression: { id: 'pression', nom: 'Pression', long: 'Pression des pneus', titre: 'Pression des pneus' },
+  plein: { id: 'plein', nom: 'Plein', long: "Plein d'essence", titre: "Plein d'essence" },
+};
+export const ENTRETIENS = ['graissage', 'nettoyage', 'pression'];
+export const REGLAGES_DEFAUT = {
+  graissage: { jours: 14, km: 500 },
+  nettoyage: { jours: 30, km: 1000 },
+  pression: { jours: 14, km: null },
+};
+export const ENTETE = 'date;type;km;litres;prix;note';
+
+/* ---------- nombres et dates ---------- */
+
+/** « 12,5 » → 12.5 ; « 12 450 » → 12450 ; « 1.234,50 » → 1234.5 ; vide → null. */
+export function lireNombre(texte) {
+  if (texte == null) return null;
+  let s = String(texte).replace(/[\s\u00A0\u202F€]/g, '').replace(/(km|l|litres?|eur(os?)?)$/i, '');
+  if (!s) return null;
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (s.includes(',')) s = s.replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // « 12.450 » km
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+export const ecrireNombre = n => (n == null || !Number.isFinite(n) ? '' : String(Math.round(n * 1000) / 1000).replace('.', ','));
+
+/** « 2026-12-16 », « 16/12/2026 », « 16/12/26 », « 16.12.2026 » → « 2026-12-16 » (null si illisible). */
+export function lireDate(texte) {
+  const s = String(texte ?? '').trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return iso(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
+  if (m) return iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+  return null;
+}
+function iso(a, m, j) {
+  const d = new Date(Date.UTC(a, m - 1, j));
+  if (d.getUTCFullYear() !== a || d.getUTCMonth() !== m - 1 || d.getUTCDate() !== j) return null;
+  return d.toISOString().slice(0, 10);
+}
+export const jourNum = date => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 86400000;
+export const joursEntre = (de, a) => jourNum(a) - jourNum(de);
+/** La date du jour (heure locale du téléphone). */
+export const aujourdhui = (d = new Date()) => iso(d.getFullYear(), d.getMonth() + 1, d.getDate());
+
+/* ---------- CSV ---------- */
+
+function decouper(ligne, sep) {
+  const champs = []; let cur = '', guillemets = false;
+  for (let i = 0; i < ligne.length; i++) {
+    const c = ligne[i];
+    if (guillemets) { if (c === '"' && ligne[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') guillemets = false; else cur += c; }
+    else if (c === '"') guillemets = true;
+    else if (c === sep) { champs.push(cur); cur = ''; }
+    else cur += c;
+  }
+  champs.push(cur);
+  return champs.map(c => c.trim());
+}
+const echapper = s => (/[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+
+/** Lit le carnet (format de l'app). Les lignes illisibles sont ignorées. */
+export function lireCarnet(texte) {
+  const lignes = String(texte ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (!lignes.length) return [];
+  const tete = decouper(lignes[0], ';').map(c => c.toLowerCase());
+  const col = nom => tete.indexOf(nom);
+  const debut = col('date') >= 0 ? 1 : 0;
+  const idx = debut ? { date: col('date'), type: col('type'), km: col('km'), litres: col('litres'), prix: col('prix'), note: col('note') } : { date: 0, type: 1, km: 2, litres: 3, prix: 4, note: 5 };
+  const out = [];
+  for (const l of lignes.slice(debut)) {
+    const c = decouper(l, ';'), date = lireDate(c[idx.date]), type = (c[idx.type] ?? '').toLowerCase();
+    if (!date || !TYPES[type]) continue;
+    out.push({ date, type, km: lireNombre(c[idx.km]), litres: lireNombre(c[idx.litres]), prix: lireNombre(c[idx.prix]), note: idx.note >= 0 ? c[idx.note] ?? '' : '' });
+  }
+  return out;
+}
+
+/** Trie par date (l'ordre d'écriture est gardé pour un même jour) et écrit le CSV. */
+export function ecrireCarnet(entrees) {
+  const triees = entrees.map((e, i) => [e, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(([e]) => e);
+  return [ENTETE, ...triees.map(e => [e.date, e.type, e.km == null ? '' : String(Math.round(e.km)), ecrireNombre(e.litres), ecrireNombre(e.prix), echapper(e.note ?? '')].join(';'))].join('\n') + '\n';
+}
+
+/** Identité d'une ligne (pour la supprimer ou éviter un doublon). */
+export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|');
+
+/** Applique des opérations en attente : { op: 'ajout', entree } ou { op: 'suppr', cle }. */
+export function appliquer(entrees, ops) {
+  let res = [...entrees];
+  for (const o of ops) {
+    if (o.op === 'ajout') res.push(o.entree);
+    else if (o.op === 'suppr') { const i = res.findIndex(e => cle(e) === o.cle); if (i >= 0) res.splice(i, 1); }
+    else if (o.op === 'import') { const deja = new Set(res.map(cle)); res.push(...o.entrees.filter(e => !deja.has(cle(e)))); }
+  }
+  return res;
+}
+
+/* ---------- état des entretiens ---------- */
+
+export const dernierKm = entrees => entrees.reduce((m, e) => (e.km != null && (m == null || e.km > m) ? e.km : m), null);
+/** La dernière entrée d'un type (un nettoyage compte aussi comme graissage). */
+export function derniere(entrees, type) {
+  const ok = e => e.type === type || (type === 'graissage' && e.type === 'nettoyage');
+  return ecrireCarnetOrdre(entrees).filter(ok).pop() ?? null;
+}
+const ecrireCarnetOrdre = entrees => entrees.map((e, i) => [e, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(([e]) => e);
+
+/** Où en est un entretien : jours et km depuis, part de l'intervalle (0 à 1), à faire. */
+export function etat(entrees, type, reglages = REGLAGES_DEFAUT, jour = aujourdhui()) {
+  const d = derniere(entrees, type);
+  if (type === 'plein') return etatPlein(entrees, jour);
+  const r = reglages[type] ?? REGLAGES_DEFAUT[type];
+  if (!d) return { type, derniere: null, jours: null, kmDepuis: null, part: 0, aFaire: true };
+  const jours = Math.max(0, joursEntre(d.date, jour)), km = dernierKm(entrees);
+  const kmDepuis = d.km != null && km != null ? km - d.km : null;
+  const part = Math.min(1, Math.max(r.jours ? jours / r.jours : 0, r.km && kmDepuis != null ? kmDepuis / r.km : 0));
+  return { type, derniere: d, jours, kmDepuis, part, aFaire: part >= 1 };
+}
+/** Le plein : km depuis le dernier, rapportés à la distance habituelle entre deux pleins. */
+function etatPlein(entrees, jour) {
+  const pleins = ecrireCarnetOrdre(entrees).filter(e => e.type === 'plein'), d = pleins[pleins.length - 1] ?? null;
+  if (!d) return { type: 'plein', derniere: null, jours: null, kmDepuis: null, part: 0, aFaire: false };
+  const avecKm = pleins.filter(e => e.km != null).sort((a, b) => a.km - b.km);
+  const ecarts = avecKm.slice(1).map((e, i) => e.km - avecKm[i].km).filter(x => x > 0);
+  const habituel = ecarts.length ? ecarts.reduce((a, b) => a + b, 0) / ecarts.length : null, km = dernierKm(entrees);
+  const kmDepuis = d.km != null && km != null ? km - d.km : null;
+  return { type: 'plein', derniere: d, jours: Math.max(0, joursEntre(d.date, jour)), kmDepuis, habituel, part: habituel && kmDepuis != null ? Math.min(1, kmDepuis / habituel) : 0, aFaire: false };
+}
+
+/* ---------- carburant ---------- */
+
+/**
+ * Bilan des pleins dont la date passe le filtre. La consommation se calcule de plein à plein
+ * (on suppose le réservoir rempli à chaque fois) : les litres d'un plein / les km depuis le plein d'avant.
+ */
+export function bilanCarburant(entrees, filtre = () => true) {
+  const pleins = ecrireCarnetOrdre(entrees).filter(e => e.type === 'plein');
+  const dedans = pleins.filter(e => filtre(e.date));
+  const avecKm = pleins.filter(e => e.km != null).sort((a, b) => a.km - b.km || a.date.localeCompare(b.date));
+  let dist = 0, litresConso = 0, prixConso = 0, prixComplet = true;
+  avecKm.forEach((e, i) => {
+    if (i === 0 || !filtre(e.date) || e.litres == null || !(e.km > avecKm[i - 1].km)) return;
+    dist += e.km - avecKm[i - 1].km; litresConso += e.litres;
+    if (e.prix != null) prixConso += e.prix; else prixComplet = false;
+  });
+  const litres = dedans.reduce((s, e) => s + (e.litres ?? 0), 0), prix = dedans.reduce((s, e) => s + (e.prix ?? 0), 0);
+  const avecLesDeux = dedans.filter(e => e.litres && e.prix != null);
+  const prixLitre = avecLesDeux.length ? avecLesDeux.reduce((s, e) => s + e.prix, 0) / avecLesDeux.reduce((s, e) => s + e.litres, 0) : null;
+  return {
+    pleins: dedans.length, litres, prix, km: dist,
+    conso: dist > 0 ? litresConso / dist * 100 : null,       // L/100 km
+    cout100: dist > 0 && prixComplet ? prixConso / dist * 100 : null, // € pour 100 km
+    prixLitre,
+  };
+}
+
+/** Bilans par mois (« 2026-12 ») ou par année (« 2026 »), du plus récent au plus ancien. */
+export function bilansPar(entrees, periode = 'mois') {
+  const long = periode === 'mois' ? 7 : 4;
+  const cles = [...new Set(entrees.filter(e => e.type === 'plein').map(e => e.date.slice(0, long)))].sort().reverse();
+  return cles.map(c => ({ periode: c, ...bilanCarburant(entrees, d => d.startsWith(c)) }));
+}
+
+/* ---------- import d'un historique ---------- */
+
+const NOMS = {
+  date: /^(date|jour)/, km: /^(km|kilom|compteur|odom)/, litres: /^(litre|l$|quantit|volume)/,
+  prix: /^(prix|montant|co[uû]t|total|€|eur|somme)/, type: /^(type|op[ée]ration|nature)/, note: /^(note|remarque|comment|station|lieu)/,
+};
+/**
+ * Lit un historique collé ou un fichier CSV d'une autre source (Excel, Google Sheets, une autre app) :
+ * séparateur « ; », « , » ou tabulation, colonnes reconnues par leur nom. Sans colonne « type », ce sont des pleins.
+ */
+export function lireHistorique(texte) {
+  const lignes = String(texte ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (!lignes.length) return { entrees: [], ignorees: 0, colonnes: [] };
+  const sep = ['\t', ';', ','].map(s => [s, decouper(lignes[0], s).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const tete = decouper(lignes[0], sep).map(c => c.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[()]/g, '').trim());
+  const idx = {};
+  for (const [nom, re] of Object.entries(NOMS)) { const i = tete.findIndex((t, k) => re.test(t) && !Object.values(idx).includes(k)); if (i >= 0) idx[nom] = i; }
+  const avecTete = idx.date != null;
+  if (!avecTete) Object.assign(idx, { date: 0, km: 1, litres: 2, prix: 3 });
+  const entrees = []; let ignorees = 0;
+  for (const l of lignes.slice(avecTete ? 1 : 0)) {
+    const c = decouper(l, sep), date = lireDate(c[idx.date]);
+    const brut = idx.type != null ? (c[idx.type] ?? '').toLowerCase() : 'plein';
+    const type = TYPES[brut] ? brut : /grais/.test(brut) ? 'graissage' : /nettoy/.test(brut) ? 'nettoyage' : /pression|pneu/.test(brut) ? 'pression' : /plein|essence|carbu/.test(brut) || !brut ? 'plein' : null;
+    const e = { date, type, km: lireNombre(c[idx.km]), litres: idx.litres != null ? lireNombre(c[idx.litres]) : null, prix: idx.prix != null ? lireNombre(c[idx.prix]) : null, note: idx.note != null ? c[idx.note] ?? '' : '' };
+    if (!date || !type || (e.km == null && e.litres == null && e.prix == null && type === 'plein')) { ignorees++; continue; }
+    if (e.km != null) e.km = Math.round(e.km);
+    entrees.push(e);
+  }
+  return { entrees, ignorees, colonnes: Object.keys(idx).filter(k => idx[k] != null) };
+}

@@ -1,0 +1,129 @@
+// Parcours complet dans Chromium (format téléphone) avec un faux GitHub qui refuse toute requête sans le bon jeton.
+// Lancer : npm run test:navigateur (nécessite Playwright).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices } from 'playwright';
+
+const RACINE = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const JETON = 'github_pat_test';
+const CAPTURES = process.env.CAPTURES;
+
+function serveur() {
+  return new Promise(ok => {
+    const s = createServer(async (req, res) => {
+      const chemin = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      try { const corps = await readFile(join(RACINE, chemin === '/' ? 'index.html' : chemin)); res.writeHead(200, { 'Content-Type': TYPES[extname(chemin)] ?? 'text/html' }); res.end(corps); }
+      catch { res.writeHead(404); res.end(); }
+    }).listen(0, () => ok(s));
+  });
+}
+
+/** Faux GitHub : le fichier carnet.csv du dépôt, avec son sha. */
+function fauxGitHub(page, depot) {
+  const etat = { texte: null, sha: null, n: 0, puts: [] };
+  page.route('https://api.github.com/**', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (req.headers().authorization !== `Bearer ${JETON}`) return route.fulfill({ status: 401, json: { message: 'Bad credentials' } });
+    if (url.pathname === `/repos/${depot}`) return route.fulfill({ json: { default_branch: 'main' } });
+    if (url.pathname === `/repos/${depot}/contents/carnet.csv`) {
+      if (req.method() === 'GET') return etat.texte == null ? route.fulfill({ status: 404, json: { message: 'Not Found' } }) : route.fulfill({ json: { content: Buffer.from(etat.texte).toString('base64'), sha: etat.sha } });
+      if (req.method() === 'PUT') {
+        const b = JSON.parse(req.postData());
+        if ((b.sha ?? null) !== etat.sha) return route.fulfill({ status: 409, json: { message: 'conflict' } });
+        etat.texte = Buffer.from(b.content, 'base64').toString(); etat.sha = 'sha' + ++etat.n; etat.puts.push(b.message);
+        return route.fulfill({ json: { content: { sha: etat.sha } } });
+      }
+    }
+    return route.fulfill({ status: 404, json: { message: 'Not Found' } });
+  });
+  return etat;
+}
+
+test('parcours : réglages, saisies, conflit, historique, bilan, import', async () => {
+  const s = await serveur(), base = `http://localhost:${s.address().port}/`;
+  const nav = await chromium.launch();
+  const ctx = await nav.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const erreurs = []; page.on('pageerror', e => erreurs.push(e.message));
+  const gh = fauxGitHub(page, 'moi/carnet');
+  const photo = async nom => { if (CAPTURES) await page.screenshot({ path: join(CAPTURES, nom + '.png'), fullPage: true }); };
+  try {
+    await page.goto(base);
+    await page.getByText('Pas encore relié à GitHub').waitFor();
+    await photo('1-accueil-vide');
+
+    // Une saisie sans connexion reste sur le téléphone.
+    await page.goto(base + '#/noter/pression');
+    await page.fill('input[name=km]', '12 000');
+    await page.click('text=Enregistrer');
+    await page.getByText('Il y a', { exact: false }).or(page.getByText("Aujourd'hui")).first().waitFor();
+
+    // Réglages : mauvais jeton refusé, puis le bon : la saisie en attente part.
+    await page.goto(base + '#/reglages');
+    await page.fill('input[name=depot]', 'https://github.com/moi/carnet');
+    await page.fill('input[name=jeton]', 'faux');
+    await page.click('text=Enregistrer et tester');
+    await page.getByText('Jeton refusé').waitFor();
+    await page.fill('input[name=jeton]', JETON);
+    await page.click('text=Enregistrer et tester');
+    await page.getByText('Connexion réussie').waitFor();
+    assert.match(gh.texte, /^date;type;km;litres;prix;note\n\d{4}-\d{2}-\d{2};pression;12000;;;\n$/);
+
+    // Un plein, par le raccourci : km pré-rempli, prix au litre affiché.
+    await page.goto(base + '#/noter/plein');
+    assert.equal(await page.inputValue('input[name=km]'), '12000');
+    await page.fill('input[name=km]', '12250');
+    await page.fill('input[name=litres]', '12,5');
+    await page.fill('input[name=prix]', '24,30');
+    await page.getByText('Soit 1,944 € le litre').waitFor();
+    await photo('2-plein');
+    await page.click('text=Enregistrer');
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.match(gh.texte, /;plein;12250;12,5;24,3;\n$/);
+    assert.equal(gh.puts.at(-1).startsWith("Plein d'essence du"), true);
+
+    // Quelqu'un a modifié le fichier entre-temps (conflit) : la saisie est rejouée sur la nouvelle version.
+    gh.texte += '2026-01-01;graissage;9000;;;depuis l\'ordinateur\n'; gh.sha = 'autre';
+    await page.goto(base + '#/noter/graissage');
+    await page.click('text=Enregistrer');
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.match(gh.texte, /depuis l'ordinateur/);
+    assert.match(gh.texte, /;graissage;12250;;;\n$/);
+
+    // Import d'un historique de pleins.
+    await page.goto(base + '#/importer');
+    await page.fill('#colle', 'Date;Kilométrage;Litres;Montant\n01/11/2026;11750;13;25,00\n20/11/2026;12000;12;23,40');
+    await page.getByText('2 lignes reconnues').waitFor();
+    await page.click('text=Ajouter au carnet');
+    await page.getByText('Novembre 2026').waitFor();
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.equal(gh.texte.split('\n').filter(l => l.includes(';plein;')).length, 3);
+    await photo('3-historique');
+
+    // Bilan : décembre = 1 plein, 250 km depuis le plein du 20/11, 12,5 L → 5 L/100.
+    await page.goto(base + '#/bilan');
+    await page.getByText('5,0 L/100 km').waitFor();
+    await photo('4-bilan');
+
+    // Accueil complet.
+    await page.goto(base + '#/');
+    await page.getByText('Compteur :').waitFor();
+    await photo('5-accueil');
+
+    // Suppression d'une ligne.
+    await page.goto(base + '#/historique');
+    page.once('dialog', d => d.accept());
+    await page.locator('[data-suppr*="pression"]').click();
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.doesNotMatch(gh.texte, /pression/);
+
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await nav.close(); s.close();
+  }
+});
