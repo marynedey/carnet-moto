@@ -9,7 +9,7 @@ import { TYPES, ENTRETIENS, etat, dernierKm, bilanCarburant, bilansPar, lireNomb
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.0.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.0.1'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');

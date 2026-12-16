@@ -19,7 +19,7 @@ App perso (en français, pensée pour Android) : entretien de la moto (graissage
 | `js/app.js` | routeur par ancre et écrans : `#/`, `#/noter/<type>`, `#/historique`, `#/bilan`, `#/reglages`, `#/importer` |
 | `manifest.webmanifest` | raccourcis (appui long sur l'icône, glissables sur l'écran d'accueil) vers `#/noter/plein`, `graissage`, `nettoyage`, `pression` |
 | `sw.js` | cache de l'app. Compléter `FICHIERS` quand on ajoute un fichier. |
-| `outils/icones.py` | dessine les icônes provisoires (Pillow) |
+| `outils/icones.py` | fabrique les icônes (tailles, zone sûre, coins arrondis) à partir des dessins de `icons/source/` (faits par une IA d'images, fond `#121212`) |
 
 ## Design
 Noir et rouge, sobre (demandé : pas de gros texte inutile). Couleurs en variables dans `css/app.css` : fond `#121212`, cartes `#1C1C1C`, encre `#F2F2F2`, texte secondaire `#B5B5B5`, rouge des boutons et barres `#E53935`, texte rouge `#FF6B63`.

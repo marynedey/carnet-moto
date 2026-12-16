@@ -1,89 +1,69 @@
-"""Dessine les icônes de l'app (python3 outils/icones.py, avec Pillow). Noir et rouge, dessin dans la zone sûre."""
+"""Fabrique les icônes de l'app à partir des dessins de icons/source/ (python3 outils/icones.py, avec Pillow).
+
+Dessins : images carrées sur fond #121212, faites par une IA d'images (prompts dans le README).
+- icon-* (« any ») : le dessin agrandi à 80 % de l'icône, coins arrondis transparents ;
+- maskable-*, apple-touch-icon, raccourci-* : fond plein, le dessin tient dans le cercle de 76 % du milieu
+  (Android découpe ces icônes en rond ou en carré arrondi : la zone sûre est un cercle de 80 %).
+"""
 import math
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-NOIR, ROUGE, BLANC = (18, 18, 18, 255), (229, 57, 53, 255), (242, 242, 242, 255)
-S = 4  # suréchantillonnage
-DOSSIER = Path(__file__).resolve().parent.parent / "icons"
+FOND = (18, 18, 18)
+ICONES = Path(__file__).resolve().parent.parent / "icons"
+SOURCES = ICONES / "source"
 
 
-def toile(taille, arrondi):
-    n = taille * S
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    if arrondi:
-        d.rounded_rectangle((0, 0, n - 1, n - 1), radius=int(n * 0.22), fill=NOIR)
-    else:
-        d.rectangle((0, 0, n, n), fill=NOIR)
-    return img, d, n
+def dessin(nom):
+    im = Image.open(SOURCES / f"{nom}.jpg").convert("RGB")
+    masque = im.convert("L").point(lambda v: 255 if v > 45 else 0)
+    return im, masque
 
 
-def cercle(d, n, cx, cy, r, **k):
-    d.ellipse(((cx - r) * n, (cy - r) * n, (cx + r) * n, (cy + r) * n), **k)
+def recadre(im, cote):
+    """Carré de `cote` px centré sur l'image (complété par le fond s'il dépasse)."""
+    w = im.width
+    toile = Image.new("RGB", (max(w, int(cote)), max(w, int(cote))), FOND)
+    toile.paste(im, ((toile.width - w) // 2, (toile.height - w) // 2))
+    m = (toile.width - cote) / 2
+    return toile.crop((round(m), round(m), round(m + cote), round(m + cote)))
 
 
-def roue(d, n, z=1.0):  # l'icône de l'app : un pneu rouge, la jante blanche
-    cercle(d, n, .5, .5, .34 * z, fill=ROUGE)
-    cercle(d, n, .5, .5, .22 * z, fill=NOIR)
-    for i in range(5):
-        a = math.pi / 2 + i * 2 * math.pi / 5
-        d.line(((.5 * n, .5 * n), ((.5 + .2 * z * math.cos(a)) * n, (.5 - .2 * z * math.sin(a)) * n)), fill=BLANC, width=int(.035 * z * n))
-    cercle(d, n, .5, .5, .06 * z, fill=BLANC)
+def zone_ronde(im, masque, part=0.38):
+    """Recadre pour que le point du dessin le plus loin du centre soit à `part` du côté."""
+    c = im.width / 2
+    px, w = masque.load(), im.width
+    rayon = max(math.hypot(x - c, y - c) for y in range(0, w, 2) for x in range(0, w, 2) if px[x, y])
+    return recadre(im, rayon / part)
 
 
-def goutte(d, n, cx=.5, cy=.58, r=.17, couleur=ROUGE):
-    cercle(d, n, cx, cy, r, fill=couleur)
-    haut = cy - r * 2.05
-    a = math.asin(r / (cy - haut))
-    d.polygon([(cx * n, haut * n), ((cx - r * math.cos(a)) * n, (cy - r * math.sin(a)) * n), ((cx + r * math.cos(a)) * n, (cy - r * math.sin(a)) * n)], fill=couleur)
+def plein_cadre(im, masque, part=0.8):
+    l, h, r, b = masque.getbbox()
+    cote = max(r - l, b - h) / part
+    cx, cy = (l + r) / 2, (h + b) / 2
+    decale = Image.new("RGB", im.size, FOND)
+    decale.paste(im, (round(im.width / 2 - cx), round(im.height / 2 - cy)))
+    return recadre(decale, cote)
 
 
-def etoile(d, n, cx, cy, r):
-    p = []
-    for i in range(8):
-        a = i * math.pi / 4
-        rr = r if i % 2 == 0 else r * .3
-        p.append(((cx + rr * math.cos(a)) * n, (cy + rr * math.sin(a)) * n))
-    d.polygon(p, fill=BLANC)
-
-
-def pompe(d, n):
-    d.rounded_rectangle((.30 * n, .28 * n, .58 * n, .74 * n), radius=int(.04 * n), fill=ROUGE)
-    d.rounded_rectangle((.35 * n, .34 * n, .53 * n, .46 * n), radius=int(.02 * n), fill=BLANC)
-    d.rectangle((.26 * n, .72 * n, .62 * n, .76 * n), fill=ROUGE)
-    w = int(.035 * n)
-    d.line(((.58 * n, .40 * n), (.66 * n, .40 * n), (.70 * n, .46 * n), (.70 * n, .64 * n)), fill=BLANC, width=w, joint="curve")
-    cercle(d, n, .70, .64, .03, fill=BLANC)
-
-
-def manometre(d, n):
-    w = int(.06 * n)
-    d.arc((.24 * n, .26 * n, .76 * n, .78 * n), start=150, end=390, fill=BLANC, width=w)
-    a = math.radians(-35)
-    d.line(((.5 * n, .52 * n), ((.5 + .2 * math.cos(a)) * n, (.52 + .2 * math.sin(a)) * n)), fill=ROUGE, width=int(.05 * n))
-    cercle(d, n, .5, .52, .06, fill=ROUGE)
-    d.rounded_rectangle((.40 * n, .68 * n, .60 * n, .74 * n), radius=int(.03 * n), fill=BLANC)
-
-
-def enregistrer(img, taille, nom):
-    img.resize((taille, taille), Image.LANCZOS).save(DOSSIER / nom)
+def arrondi(im, taille):
+    im = im.resize((taille, taille), Image.LANCZOS).convert("RGBA")
+    masque = Image.new("L", (taille * 4, taille * 4), 0)
+    ImageDraw.Draw(masque).rounded_rectangle((0, 0, taille * 4 - 1, taille * 4 - 1), radius=int(taille * 4 * 0.22), fill=255)
+    im.putalpha(masque.resize((taille, taille), Image.LANCZOS))
+    return im
 
 
 def main():
-    DOSSIER.mkdir(exist_ok=True)
+    app, m = dessin("app")
+    cadre, rond = plein_cadre(app, m), zone_ronde(app, m)
     for t in (192, 512):
-        img, d, n = toile(t, True); roue(d, n); enregistrer(img, t, f"icon-{t}.png")
-        img, d, n = toile(t, False); roue(d, n, .8); enregistrer(img, t, f"maskable-{t}.png")
-    img, d, n = toile(180, False); roue(d, n, .85); enregistrer(img, 180, "apple-touch-icon.png")
-    dessins = {
-        "plein": pompe,
-        "graissage": lambda d, n: goutte(d, n),
-        "nettoyage": lambda d, n: (goutte(d, n, .44, .6, .15), etoile(d, n, .66, .34, .09), etoile(d, n, .72, .56, .055)),
-        "pression": manometre,
-    }
-    for nom, f in dessins.items():
-        img, d, n = toile(192, False); f(d, n); enregistrer(img, 192, f"raccourci-{nom}.png")
+        arrondi(cadre, t).save(ICONES / f"icon-{t}.png")
+        rond.resize((t, t), Image.LANCZOS).save(ICONES / f"maskable-{t}.png")
+    rond.resize((180, 180), Image.LANCZOS).save(ICONES / "apple-touch-icon.png")
+    for nom in ("plein", "graissage", "nettoyage", "pression"):
+        im, m = dessin(nom)
+        zone_ronde(im, m).resize((192, 192), Image.LANCZOS).save(ICONES / f"raccourci-{nom}.png")
 
 
 if __name__ == "__main__":
