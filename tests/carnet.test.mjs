@@ -99,6 +99,18 @@ test('carburant : litres manquants estimés d’après le prix et le prix moyen 
   assert.equal(bilanCarburant(e.slice(2)).estime, false);
 });
 
+test('modifier une ligne, autre entretien', () => {
+  const a = { date: '2026-12-07', type: 'nettoyage', km: 23375, litres: null, prix: null, note: '' };
+  const b = { date: '2026-12-08', type: 'autre', km: null, litres: null, prix: 180, note: 'Joints spi; tension chaîne' };
+  let e = appliquer([], [{ op: 'ajout', entree: a }, { op: 'ajout', entree: b }]);
+  e = appliquer(e, [{ op: 'modif', cle: cle(a), entree: { ...a, km: 23380, type: 'graissage' } }]);
+  assert.deepEqual(e.map(x => [x.type, x.km]), [['graissage', 23380], ['autre', null]]);
+  assert.equal(appliquer(e, [{ op: 'modif', cle: cle(a), entree: a }])[0].km, 23380); // l'ancienne ligne n'existe plus : rien
+  const relu = lireCarnet(ecrireCarnet(e));
+  assert.deepEqual(relu[1], b); // le « ; » de la note est protégé
+  assert.equal(etat(relu, 'graissage', REGLAGES_DEFAUT, '2026-12-10').derniere.date, '2026-12-07'); // un « autre » ne compte pas comme graissage
+});
+
 test('import d’un historique venu d’ailleurs', () => {
   const csv = 'Date,Kilométrage,Litres,Montant (€)\n05/12/2026,10250,"12,5",23.75\n15/12/2026,10500,12.5,25\nligne vide,,,';
   const r = lireHistorique(csv);

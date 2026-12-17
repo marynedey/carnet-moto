@@ -115,6 +115,31 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.getByText('Compteur :').waitFor();
     await photo('5-accueil');
 
+    // Autre entretien (garage) : la note est obligatoire et sert de titre dans l'historique.
+    await page.click('text=Autre entretien (garage');
+    await page.fill('input[name=km]', '12260');
+    await page.fill('input[name=prix]', '180');
+    await page.fill('input[name=note]', 'Joints spi de fourche');
+    await page.click('text=Enregistrer');
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.match(gh.texte, /;autre;12260;;180;Joints spi de fourche\n$/);
+
+    // Modifier une ligne depuis l'historique : km corrigé, graissage → nettoyage.
+    await page.goto(base + '#/historique');
+    await page.getByText('Joints spi de fourche').waitFor();
+    await page.locator('.entree a', { hasText: 'Chaîne graissée' }).first().click();
+    await page.getByRole('heading', { name: 'Modifier' }).waitFor();
+    assert.equal(await page.inputValue('input[name=km]'), '12250');
+    await page.selectOption('select[name=type]', 'nettoyage');
+    await page.fill('input[name=km]', '12255');
+    await photo('6-modifier');
+    await page.click('text=Enregistrer');
+    await page.getByRole('heading', { name: 'Historique' }).waitFor();
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.match(gh.texte, /;nettoyage;12255;;;\n/);
+    assert.doesNotMatch(gh.texte, /;graissage;12250;/);
+    assert.equal(gh.puts.at(-1).includes('modifiée'), true);
+
     // Suppression d'une ligne.
     await page.goto(base + '#/historique');
     page.once('dialog', d => d.accept());

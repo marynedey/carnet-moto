@@ -16,7 +16,7 @@ App perso (en français, pensée pour Android) : entretien de la moto (graissage
 | `js/carnet.js` | logique sans navigateur, testée avec `node --test` : CSV (`;`, virgule décimale), nombres et dates à la française, état d'un entretien (le nettoyage compte comme graissage), bilan carburant (consommation de plein à plein ; litres manquants estimés d'après le prix et le prix moyen du litre du carnet, affichés « ≈ »), import d'un historique venu d'ailleurs |
 | `js/stockage.js` | copie locale, opérations en attente, synchronisation, réglages (`cm.config`, `cm.reglages`) |
 | `js/github.js` | appels API GitHub (repris de `recettes-app`) |
-| `js/app.js` | routeur par ancre et écrans : `#/`, `#/noter/<type>`, `#/historique`, `#/bilan`, `#/reglages`, `#/importer` |
+| `js/app.js` | routeur par ancre et écrans : `#/`, `#/noter/<type>` (dont `autre` : garage, réparation… la note dit quoi, prix facultatif, pas de rappel), `#/modifier/<clé>` (toucher une ligne de l'historique ; op `modif`), `#/historique`, `#/bilan`, `#/reglages`, `#/importer` |
 | `manifest.webmanifest` | raccourcis (appui long sur l'icône, glissables sur l'écran d'accueil) vers `#/noter/plein`, `graissage`, `nettoyage`, `pression` |
 | `sw.js` | cache de l'app. Compléter `FICHIERS` quand on ajoute un fichier. |
 | `outils/icones.py` | fabrique les icônes (tailles, zone sûre, coins arrondis) à partir des dessins de `icons/source/` (faits par une IA d'images, fond `#121212`) |

@@ -1,7 +1,8 @@
 // Carnet moto : routeur par ancre et écrans.
 //   #/              accueil : les 3 entretiens et le plein, le carburant du mois et de l'année
-//   #/noter/<type>  saisie (graissage, nettoyage, pression, plein) : ce sont aussi les raccourcis de l'icône
-//   #/historique    toutes les lignes, suppression
+//   #/noter/<type>  saisie (graissage, nettoyage, pression, plein, autre) : les quatre premiers sont aussi les raccourcis de l'icône
+//   #/modifier/<clé> modifier une ligne (clé = cle(entree), encodée)
+//   #/historique    toutes les lignes : toucher pour modifier, × pour supprimer
 //   #/bilan         carburant par mois ou par année
 //   #/reglages      connexion GitHub, intervalles, import / export
 //   #/importer      import d'un historique (CSV collé ou fichier)
@@ -9,7 +10,7 @@ import { TYPES, ENTRETIENS, etat, dernierKm, bilanCarburant, bilansPar, lireNomb
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.1.1'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.2.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -26,6 +27,7 @@ const ICONES = {
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   reglages: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   retour: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
+  modifier: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   suppr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
 };
 
@@ -71,6 +73,7 @@ function accueil() {
     ${entete('Carnet moto', false, `<a class="bouton-icone" href="#/reglages" aria-label="Réglages">${ICONES.reglages}</a>`)}
     ${compteur != null ? `<p class="compteur">Compteur : <strong>${nb(compteur)} km</strong></p>` : ''}
     <section class="lignes">${[...ENTRETIENS, 'plein'].map(ligne).join('')}</section>
+    <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien (garage, réparation…)</a>
     <section class="bloc">
       <h2>Carburant</h2>
       ${bilan(moisNom(mois), bilanCarburant(E, d => d.startsWith(mois)))}
@@ -80,59 +83,89 @@ function accueil() {
     ${ligneSync()}`;
 }
 
-/* ---------- saisie ---------- */
+/* ---------- saisie et modification ---------- */
 
-function noter(type) {
+// type : saisie d'une nouvelle ligne ; existante : modification (le type peut alors changer).
+function noter(type, existante = null) {
+  if (existante) type = existante.type;
   const t = TYPES[type];
   if (!t) { location.hash = '#/'; return; }
-  const E = S.entrees(), compteur = dernierKm(E), plein = type === 'plein';
+  const E = S.entrees(), compteur = dernierKm(E), v = existante ?? {};
+  const champ = (nom, val) => (val == null ? '' : h(nom === 'km' ? String(val) : String(val).replace('.', ',')));
   app.innerHTML = `
-    ${entete(t.titre)}
+    ${entete(existante ? 'Modifier' : t.titre, true, existante ? `<button class="bouton-icone" data-action="supprimer" aria-label="Supprimer la ligne">${ICONES.suppr}</button>` : '')}
     <form class="formulaire" autocomplete="off">
-      <label>Date<input name="date" type="date" value="${aujourdhui()}" max="${aujourdhui()}" required></label>
-      <label>Kilométrage<input name="km" inputmode="numeric" placeholder="${compteur != null ? h(nb(compteur)) : 'ex. 12 450'}" value="${compteur != null ? compteur : ''}" enterkeyhint="next"></label>
-      ${plein ? `
-        <label>Litres<input name="litres" inputmode="decimal" placeholder="ex. 12,5" enterkeyhint="next"></label>
-        <label>Prix payé (€)<input name="prix" inputmode="decimal" placeholder="ex. 24,30" enterkeyhint="done"></label>
-        <p class="aide" id="prix-litre"></p>` : ''}
-      <label><span>Note <span class="facultatif">(facultatif)</span></span><input name="note" maxlength="200" placeholder="${plein ? 'station, sans-plomb 98…' : ''}"></label>
+      ${existante ? `<label>Ce qui a été fait<select name="type">${Object.values(TYPES).map(x => `<option value="${x.id}"${x.id === type ? ' selected' : ''}>${h(x.long)}</option>`).join('')}</select></label>` : ''}
+      <label>Date<input name="date" type="date" value="${h(v.date ?? aujourdhui())}" max="${aujourdhui()}" required></label>
+      <label>Kilométrage<input name="km" inputmode="numeric" placeholder="${compteur != null ? h(nb(compteur)) : 'ex. 12 450'}" value="${existante ? champ('km', v.km) : compteur ?? ''}" enterkeyhint="next"></label>
+      <label data-pour="plein">Litres<input name="litres" inputmode="decimal" placeholder="ex. 12,5" value="${champ('litres', v.litres)}" enterkeyhint="next"></label>
+      <label data-pour="plein autre"><span>Prix payé (€)<span class="facultatif" data-pour="autre"> (facultatif)</span></span><input name="prix" inputmode="decimal" placeholder="ex. 24,30" value="${champ('prix', v.prix)}" enterkeyhint="done"></label>
+      <p class="aide" id="prix-litre" data-pour="plein"></p>
+      <label><span data-pour-note>Note</span><input name="note" maxlength="200" value="${h(v.note ?? '')}"></label>
       <button class="principal" type="submit">Enregistrer</button>
     </form>
     ${ligneSync()}`;
-  const f = $('form');
-  if (plein) {
-    const maj = () => { const l = lireNombre(f.litres.value), p = lireNombre(f.prix.value); $('#prix-litre').textContent = l && p ? `Soit ${euros(p / l, 3)} le litre` : ''; };
-    f.litres.addEventListener('input', maj); f.prix.addEventListener('input', maj);
-    setTimeout(() => f.km.select(), 50);
-  }
+  const f = $('form'), typeChoisi = () => f.type?.value ?? type;
+  const adapter = () => {
+    const ty = typeChoisi();
+    for (const el of f.querySelectorAll('[data-pour]')) el.hidden = !el.dataset.pour.split(' ').includes(ty);
+    f.querySelector('[data-pour-note]').innerHTML = ty === 'autre' ? 'Ce qui a été fait' : 'Note <span class="facultatif">(facultatif)</span>';
+    f.note.placeholder = ty === 'autre' ? 'ex. joints spi de fourche, tension de la chaîne' : ty === 'plein' ? 'station, sans-plomb 98…' : '';
+    f.note.required = ty === 'autre';
+  };
+  const maj = () => { const l = lireNombre(f.litres.value), p = lireNombre(f.prix.value); $('#prix-litre').textContent = l && p ? `Soit ${euros(p / l, 3)} le litre` : ''; };
+  f.litres.addEventListener('input', maj); f.prix.addEventListener('input', maj); maj();
+  f.type?.addEventListener('change', adapter); adapter();
+  if (type === 'plein' && !existante) setTimeout(() => f.km.select(), 50);
+  if (type === 'autre' && !existante) setTimeout(() => f.note.focus(), 50);
   f.addEventListener('submit', ev => {
     ev.preventDefault();
-    const entree = { date: f.date.value || aujourdhui(), type, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: plein ? lireNombre(f.prix.value) : null, note: f.note.value.trim() };
+    const ty = typeChoisi(), plein = ty === 'plein';
+    const entree = { date: f.date.value || aujourdhui(), type: ty, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: plein || ty === 'autre' ? lireNombre(f.prix.value) : null, note: f.note.value.trim() };
     if (entree.km != null) entree.km = Math.round(entree.km);
     if (plein && entree.litres == null && entree.prix == null) { toast('Indique au moins les litres ou le prix'); return; }
-    if (entree.km != null && compteur != null && entree.km < compteur - 20000) { toast('Ce kilométrage paraît trop bas'); return; }
-    S.faire({ op: 'ajout', entree });
-    toast(`${t.nom} noté`);
-    history.replaceState(null, '', '#/'); route();
+    if (ty === 'autre' && !entree.note) { toast('Écris ce qui a été fait'); return; }
+    if (!existante && entree.km != null && compteur != null && entree.km < compteur - 20000) { toast('Ce kilométrage paraît trop bas'); return; }
+    if (existante) {
+      if (cle(entree) !== cle(existante)) S.faire({ op: 'modif', cle: cle(existante), entree });
+      toast('Ligne modifiée');
+      history.back();
+    } else {
+      S.faire({ op: 'ajout', entree });
+      toast(`${TYPES[ty].nom} noté`);
+      history.replaceState(null, '', '#/'); route();
+    }
   });
+  app.querySelector('[data-action=supprimer]')?.addEventListener('click', () => {
+    if (!confirm('Supprimer cette ligne du carnet ?')) return;
+    S.faire({ op: 'suppr', cle: cle(existante) }); toast('Ligne supprimée'); history.back();
+  });
+}
+
+function modifier(arg) {
+  let c = ''; try { c = decodeURIComponent(arg ?? ''); } catch { /* adresse abîmée */ }
+  const e = S.entrees().find(x => cle(x) === c);
+  if (!e) { toast('Cette ligne n\'existe plus'); location.replace('#/historique'); return; }
+  noter(null, e);
 }
 
 /* ---------- historique ---------- */
 
-const FILTRES = { tout: ['Tout', () => true], plein: ['Pleins', e => e.type === 'plein'], chaine: ['Chaîne', e => e.type === 'graissage' || e.type === 'nettoyage'], pression: ['Pneus', e => e.type === 'pression'] };
+const FILTRES = { tout: ['Tout', () => true], plein: ['Pleins', e => e.type === 'plein'], chaine: ['Chaîne', e => e.type === 'graissage' || e.type === 'nettoyage'], pression: ['Pneus', e => e.type === 'pression'], autre: ['Autres', e => e.type === 'autre'] };
 let filtre = 'tout';
 function historique() {
   const E = S.entrees().map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).map(([e]) => e).filter(FILTRES[filtre][1]);
   let mois = '';
   const lignes = E.map(e => {
     const m = e.date.slice(0, 7), titre = m !== mois ? `<h2 class="mois">${h(moisNom(m))}</h2>` : ''; mois = m;
-    const detail = [km(e.km), e.litres != null ? nb(e.litres, 2) + ' L' : null, e.prix != null ? euros(e.prix) : null, e.note || null].filter(Boolean).join(' · ');
-    return `${titre}<div class="entree"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(TYPES[e.type].long)}</span><span class="detail">${h(detail)}</span></span>
+    const autre = e.type === 'autre' && e.note; // la note dit ce qui a été fait : elle sert de titre
+    const detail = [km(e.km), e.litres != null ? nb(e.litres, 2) + ' L' : null, e.prix != null ? euros(e.prix) : null, autre ? null : e.note || null].filter(Boolean).join(' · ');
+    return `${titre}<div class="entree"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(autre ? e.note : TYPES[e.type].long)}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span></span></a>
       <button class="bouton-icone" data-suppr="${h(cle(e))}" aria-label="Supprimer">${ICONES.suppr}</button></div>`;
   }).join('');
   app.innerHTML = `${entete('Historique')}
     <div class="puces">${Object.entries(FILTRES).map(([k, [nom]]) => `<button class="puce${k === filtre ? ' active' : ''}" data-filtre="${k}">${nom}</button>`).join('')}</div>
-    ${lignes || '<p class="vide">Rien de noté pour l\'instant.</p>'}
+    ${lignes ? lignes + '<p class="aide">Touche une ligne pour la modifier.</p>' : '<p class="vide">Rien de noté pour l\'instant.</p>'}
     ${ligneSync()}`;
 }
 
@@ -148,7 +181,8 @@ function litresDetail(b) {
 }
 function bilan() {
   const E = S.entrees(), B = bilansPar(E, par);
-  const entretiens = p => ENTRETIENS.map(t => [t, E.filter(e => e.type === t && e.date.startsWith(p)).length]).filter(([, n]) => n).map(([t, n]) => `${n} ${TYPES[t].nom.toLowerCase()}${n > 1 ? 's' : ''}`).join(' · ');
+  const entretiens = p => [...ENTRETIENS, 'autre'].map(t => [t, E.filter(e => e.type === t && e.date.startsWith(p)).length]).filter(([, n]) => n).map(([t, n]) => `${n} ${t === 'autre' ? `autre${n > 1 ? 's' : ''} entretien${n > 1 ? 's' : ''}` : TYPES[t].nom.toLowerCase() + (n > 1 ? 's' : '')}`).join(' · ');
+  const garage = p => E.filter(e => e.type === 'autre' && e.prix != null && e.date.startsWith(p)).reduce((t, e) => t + e.prix, 0);
   const carte = b => `<section class="bloc periode-bilan">
     <h2>${h(par === 'mois' ? moisNom(b.periode) : b.periode)}</h2>
     <dl>
@@ -161,6 +195,7 @@ function bilan() {
       <dt>Prix moyen du litre</dt><dd>${b.prixLitre ? euros(b.prixLitre, 3) : '–'}</dd>
     </dl>
     ${entretiens(b.periode) ? `<p class="detail">Entretiens : ${h(entretiens(b.periode))}</p>` : ''}
+    ${garage(b.periode) ? `<p class="detail">Autres entretiens payés : ${euros(garage(b.periode))}</p>` : ''}
   </section>`;
   app.innerHTML = `${entete('Bilan')}
     <div class="puces"><button class="puce${par === 'mois' ? ' active' : ''}" data-par="mois">Par mois</button><button class="puce${par === 'annee' ? ' active' : ''}" data-par="annee">Par année</button></div>
@@ -255,8 +290,8 @@ const ECRANS = { '': accueil, historique, bilan, reglages, importer };
 let ecran = '';
 function route() {
   const [nom, arg] = location.hash.replace(/^#\/?/, '').split('/');
-  ecran = nom === 'noter' ? 'noter' : nom in ECRANS ? nom : '';
-  if (ecran === 'noter') noter(arg); else ECRANS[ecran]();
+  ecran = nom === 'noter' || nom === 'modifier' ? nom : nom in ECRANS ? nom : '';
+  if (ecran === 'noter') noter(arg); else if (ecran === 'modifier') modifier(arg); else ECRANS[ecran]();
   window.scrollTo(0, 0);
 }
 // Après un envoi ou une relecture : on redessine les écrans de lecture (pas un formulaire en cours de saisie).
@@ -272,5 +307,5 @@ S.synchroniser();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   let recharge = false; const avait = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recharge && avait) { recharge = true; if (ecran !== 'noter') location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recharge && avait) { recharge = true; if (ecran !== 'noter' && ecran !== 'modifier') location.reload(); } });
 }

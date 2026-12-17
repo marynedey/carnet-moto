@@ -9,6 +9,7 @@ export const TYPES = {
   nettoyage: { id: 'nettoyage', nom: 'Nettoyage', long: 'Chaîne nettoyée + graissée', titre: 'Nettoyage + graissage de la chaîne' },
   pression: { id: 'pression', nom: 'Pression', long: 'Pression des pneus', titre: 'Pression des pneus' },
   plein: { id: 'plein', nom: 'Plein', long: "Plein d'essence", titre: "Plein d'essence" },
+  autre: { id: 'autre', nom: 'Autre', long: 'Autre entretien', titre: 'Autre entretien' }, // garage, réparation… (la note dit quoi, pas de rappel)
 };
 export const ENTRETIENS = ['graissage', 'nettoyage', 'pression'];
 export const REGLAGES_DEFAUT = {
@@ -95,12 +96,13 @@ export function ecrireCarnet(entrees) {
 /** Identité d'une ligne (pour la supprimer ou éviter un doublon). */
 export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|');
 
-/** Applique des opérations en attente : { op: 'ajout', entree } ou { op: 'suppr', cle }. */
+/** Applique des opérations en attente : { op: 'ajout', entree }, { op: 'suppr', cle }, { op: 'modif', cle, entree }, { op: 'import', entrees }. */
 export function appliquer(entrees, ops) {
   let res = [...entrees];
   for (const o of ops) {
     if (o.op === 'ajout') res.push(o.entree);
     else if (o.op === 'suppr') { const i = res.findIndex(e => cle(e) === o.cle); if (i >= 0) res.splice(i, 1); }
+    else if (o.op === 'modif') { const i = res.findIndex(e => cle(e) === o.cle); if (i >= 0) res[i] = o.entree; } // ligne supprimée ailleurs : rien
     else if (o.op === 'import') { const deja = new Set(res.map(cle)); res.push(...o.entrees.filter(e => !deja.has(cle(e)))); }
   }
   return res;
@@ -204,7 +206,7 @@ export function lireHistorique(texte) {
   for (const l of lignes.slice(avecTete ? 1 : 0)) {
     const c = decouper(l, sep), date = lireDate(c[idx.date]);
     const brut = idx.type != null ? (c[idx.type] ?? '').toLowerCase() : 'plein';
-    const type = TYPES[brut] ? brut : /grais/.test(brut) ? 'graissage' : /nettoy/.test(brut) ? 'nettoyage' : /pression|pneu/.test(brut) ? 'pression' : /plein|essence|carbu/.test(brut) || !brut ? 'plein' : null;
+    const type = TYPES[brut] ? brut : /grais/.test(brut) ? 'graissage' : /nettoy/.test(brut) ? 'nettoyage' : /pression|pneu/.test(brut) ? 'pression' : /autre|garage|r[ée]vision|r[ée]paration/.test(brut) ? 'autre' : /plein|essence|carbu/.test(brut) || !brut ? 'plein' : null;
     const e = { date, type, km: lireNombre(c[idx.km]), litres: idx.litres != null ? lireNombre(c[idx.litres]) : null, prix: idx.prix != null ? lireNombre(c[idx.prix]) : null, note: idx.note != null ? c[idx.note] ?? '' : '' };
     if (!date || !type || (e.km == null && e.litres == null && e.prix == null && type === 'plein')) { ignorees++; continue; }
     if (e.km != null) e.km = Math.round(e.km);

@@ -25,7 +25,7 @@ let ecoute = () => {};
 export const surChangement = f => { ecoute = f; };
 export const etatSync = { enCours: false, erreur: null, derniere: lire('cm.derniereSync', null) };
 
-/** Ajoute une opération (ajout, suppression, import), puis tente l'envoi. */
+/** Ajoute une opération (ajout, suppression, modification, import), puis tente l'envoi. */
 export function faire(op) {
   ecrire('cm.attente', [...attente(), op]);
   ecoute();
@@ -37,6 +37,7 @@ const message = ops => {
   const o = ops[0];
   if (o.op === 'ajout') return `${TYPES[o.entree.type].titre} du ${o.entree.date}`;
   if (o.op === 'import') return `Import de ${o.entrees.length} lignes`;
+  if (o.op === 'modif') return `Ligne du ${o.entree.date} modifiée`;
   return 'Ligne supprimée';
 };
 
