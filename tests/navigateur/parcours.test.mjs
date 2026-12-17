@@ -155,6 +155,10 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     assert.doesNotMatch(gh.texte, /;graissage;12250;/);
     assert.equal(gh.puts.at(-1).includes('modifiée'), true);
 
+    // La rangée des filtres, poussée tout à droite, y reste après le toucher d'un filtre (l'écran est redessiné).
+    await page.evaluate(() => { const r = document.querySelector('.puces'); r.style.maxWidth = '200px'; r.scrollLeft = r.scrollWidth; });
+    await page.locator('.puce').last().click();
+    assert.ok(await page.evaluate(() => document.querySelector('.puces').scrollLeft) > 0);
     await page.locator('.puce', { hasText: 'Fourche et suspension' }).click();
     assert.equal(await page.locator('.entree').count(), 1);
 

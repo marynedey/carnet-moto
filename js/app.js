@@ -14,7 +14,7 @@ import * as S from './stockage.js';
 import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.10.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.10.1'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -664,7 +664,13 @@ app.addEventListener('click', ev => {
   if (b.dataset.retour) retour(b.dataset.retour);
   else if (b.dataset.facture) ouvrirFacture(b.dataset.facture);
   else if (b.dataset.action === 'sync') S.synchroniser();
-  else if (b.dataset.filtre) { filtre = b.dataset.filtre; historique(); }
+  else if (b.dataset.filtre) {
+    // L'écran est redessiné : la rangée des filtres garde sa position (sinon elle repart tout à gauche).
+    const x = b.closest('.puces')?.scrollLeft ?? 0;
+    filtre = b.dataset.filtre; historique();
+    const puces = app.querySelector('.puces');
+    if (puces) { puces.scrollLeft = x; puces.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
   else if (b.dataset.moto) { S.setMoto(b.dataset.moto); toast(`${S.moto().nom} affichée`); retour('#/'); }
   else if (b.dataset.action === 'pdf-partager' || b.dataset.action === 'pdf-telecharger') pdf(b.dataset.action === 'pdf-partager', b);
   else if (b.dataset.par) { par = b.dataset.par; bilan(); }
