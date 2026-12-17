@@ -156,6 +156,7 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     // Carnet pour un acheteur : entretiens, catégorie, pas de prix par défaut.
     await page.goto(base + '#/fiche');
     await page.locator('.feuille').getByText('Fourche et suspension : Joints spi de fourche').waitFor();
+    assert.equal(await page.locator('.dernieres strong', { hasText: 'Joints spi de fourche' }).count(), 1);
     assert.equal(await page.locator('.feuille').getByText('180').count(), 0);
     await page.getByText('Prix payés').click();
     await page.locator('.feuille').getByText('180,00 €').first().waitFor();

@@ -13,7 +13,7 @@ import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, dernier
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.3.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.3.1'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -351,6 +351,7 @@ function fiche() {
   const operation = e => (TYPES[e.type].libre ? `${CATEGORIES[e.type]} : ${libelle(e)}` : TYPES[e.type].long);
   const note = e => (TYPES[e.type].libre ? '' : e.note);
   const bc = bilanCarburant(E);
+  // Derniers entretiens : pour un autre entretien, ce qui a été fait (sans la précision entre parenthèses de la fin).
   const dernieres = [...ENTRETIENS, ...LIBRES.filter(t => t !== 'autre')].map(t => [t, tri.find(e => e.type === t)]).filter(([, d]) => d); // ici, un nettoyage ne compte pas comme graissage
   const ligne = e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td>${h(operation(e))}${o.notes && note(e) ? `<br><small>${h(note(e))}</small>` : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`;
   const ident = [m.modele || m.nom, m.annee].filter(Boolean).join(' · ');
@@ -371,7 +372,7 @@ function fiche() {
         ${compteur != null ? `<dt>Kilométrage</dt><dd>${h(nb(compteur))} km (dernier relevé)</dd>` : ''}
         ${debut ? `<dt>Suivi depuis</dt><dd>${h(dateLongue(debut))}</dd>` : ''}
       </dl>
-      ${dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${dernieres.map(([t, d]) => `<li><strong>${h(TYPES[t].long)}</strong> : ${h(dateLongue(d.date))}${d.km != null ? ` à ${h(nb(d.km))} km` : ''}</li>`).join('')}</ul>` : ''}
+      ${dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${dernieres.map(([t, d]) => `<li><strong>${h(TYPES[t].libre ? libelle(d).replace(/\s*\([^)]*\)\s*$/, '') : TYPES[t].long)}</strong> : ${h(dateLongue(d.date))}${d.km != null ? ` à ${h(nb(d.km))} km` : ''}</li>`).join('')}</ul>` : ''}
       <h2>Entretiens (${entretiens.length})</h2>
       ${entretiens.length ? `<table><thead><tr><th>Date</th><th class="nombre">Km</th><th>Opération</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${entretiens.map(ligne).join('')}</tbody></table>` : '<p>Aucun entretien noté.</p>'}
       ${o.pleins && bc.pleins ? `<h2>Carburant</h2>
