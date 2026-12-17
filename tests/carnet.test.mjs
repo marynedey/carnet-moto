@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { echeance, lireMotos, appliquerMotos, deLaMoto, motoPourEcrire, nouvelId, MOTO_DEFAUT, lireNombre, lireDate, lireCarnet, ecrireCarnet, appliquer, cle, etat, bilanCarburant, bilansPar, lireHistorique, dernierKm, REGLAGES_DEFAUT } from '../js/carnet.js';
+import { echeance, lireMotos, appliquerMotos, deLaMoto, motoPourEcrire, nouvelId, MOTO_DEFAUT, lireNombre, lireDate, lireCarnet, ecrireCarnet, appliquer, cle, etat, bilanCarburant, bilansPar, lireHistorique, dernierKm, REGLAGES_DEFAUT, coutMoyenMois } from '../js/carnet.js';
 
 test('nombres à la française', () => {
   assert.equal(lireNombre('12,5'), 12.5);
@@ -270,4 +270,18 @@ test("adresse d'une facture sur le NAS", async () => {
   assert.equal(adresseFacture('https://nas.local:5006/Factures', '2026-05-07 Garage.pdf'), 'https://nas.local:5006/Factures/2026-05-07%20Garage.pdf');
   assert.equal(adresseFacture('https://nas.local:5006/Factures/', '2025/pneu #2.pdf'), 'https://nas.local:5006/Factures/2025/pneu%20%232.pdf');
   assert.throws(() => adresseFacture('pas une adresse', 'x.pdf'));
+});
+
+test('coût moyen par mois : depuis l\'achat, tout compris ou carburant + assurance', () => {
+  const E = lireCarnet('date;type;km;litres;prix;note\n2025-06-01;revision;1000;;500;avant\n2026-01-10;plein;2000;;20;\n2026-02-10;freins;2100;;60;Plaquettes\n2026-02-20;frais;;;40;Carte grise\n');
+  const moto = { achat: '2026-01-01', assurances: [{ depuis: '2026-01-01', montant: 365, par: 'an' }] };
+  const c = coutMoyenMois(E, moto, '2026-03-02'); // 61 jours, ≈ 2 mois ; assurance : 1 € par jour
+  assert.equal(c.debut, '2026-01-01');
+  assert.ok(Math.abs(c.mois - 61 / (365.25 / 12)) < 1e-9);
+  const m = c.mois;
+  assert.equal(c.base, Math.round((20 + 61) / m * 100) / 100);
+  assert.equal(c.tout, Math.round((20 + 61 + 60 + 40) / m * 100) / 100); // la révision d'avant l'achat ne compte pas
+  assert.equal(c.entretiens, Math.round(60 / m * 100) / 100);
+  // Moins d'un mois : on divise par un mois, pas par une fraction.
+  assert.equal(coutMoyenMois(E, moto, '2026-01-15').carburant, 20);
 });

@@ -182,6 +182,16 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.locator('.postes', { hasText: 'Assurance' }).first().waitFor();
     await page.locator('.postes', { hasText: 'Autres frais' }).first().waitFor();
     await photo('9-couts');
+    // Moyenne par mois : tout compris, ou seulement carburant + assurance (choix retenu).
+    const moyenne = page.locator('.moyenne');
+    await moyenne.locator('.postes', { hasText: 'Autres frais' }).waitFor();
+    const tout = await moyenne.locator('.cout-total strong').textContent();
+    await moyenne.getByText('Carburant et assurance').click();
+    await moyenne.getByText('Sans les entretiens ni les autres frais').waitFor();
+    assert.equal(await moyenne.locator('.postes li', { hasText: 'Autres frais' }).count(), 0);
+    assert.notEqual(await moyenne.locator('.cout-total strong').textContent(), tout);
+    assert.equal(await page.evaluate(() => localStorage.getItem('cm.moyenne')), 'base');
+    await moyenne.getByText('Tout compris').click();
 
     // Carnet pour un acheteur : entretiens, catégorie, pas de prix par défaut.
     await page.goto(base + '#/fiche');

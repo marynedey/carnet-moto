@@ -382,6 +382,27 @@ export function couts(entrees, moto, periode, jour = aujourdhui()) {
   return { ...c, total, km, parKm: km > 0 ? total / km : null };
 }
 
+/**
+ * Ce que coûte la moto par mois en moyenne, depuis l'achat (sinon depuis la première ligne) jusqu'à `jour` :
+ * chaque poste divisé par le nombre de mois écoulés (au moins un). `tout` = tous les postes, `base` = carburant + assurance.
+ */
+export function coutMoyenMois(entrees, moto, jour = aujourdhui()) {
+  const L = aMoi(entrees, moto).filter(e => TYPES[e.type] && e.date <= jour);
+  const debut = moto?.achat || L.map(e => e.date).sort()[0];
+  if (!debut || debut > jour) return null;
+  const mois = Math.max(1, (jourNum(jour) - jourNum(debut) + 1) / (365.25 / 12));
+  const somme = f => L.filter(e => e.prix != null && f(e)).reduce((s, e) => s + e.prix, 0);
+  const total = {
+    carburant: somme(e => e.type === 'plein'),
+    entretiens: somme(estEntretien),
+    assurance: coutAssurance(moto?.assurances, debut, jour),
+    frais: somme(e => TYPES[e.type].frais),
+  };
+  const arrondi = n => Math.round(n * 100) / 100;
+  const par = Object.fromEntries(Object.entries(total).map(([k, v]) => [k, arrondi(v / mois)]));
+  return { debut, mois, ...par, tout: arrondi((total.carburant + total.entretiens + total.assurance + total.frais) / mois), base: arrondi((total.carburant + total.assurance) / mois) };
+}
+
 /** Les périodes (mois ou années) du carnet depuis l'achat, de la plus récente à la plus ancienne, jusqu'à `jour`. */
 export function periodes(entrees, moto, par = 'mois', jour = aujourdhui()) {
   const dates = [...aMoi(entrees, moto).filter(e => TYPES[e.type]).map(e => e.date), ...(moto?.assurances ?? []).map(t => t.depuis).filter(Boolean), moto?.achat].filter(Boolean).filter(d => !moto?.achat || d >= moto.achat).sort();

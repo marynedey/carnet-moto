@@ -9,12 +9,12 @@
 //   #/motos         mes motos : choisir celle qu'on regarde, en ajouter une
 //   #/moto/<id>     profil d'une moto (nom, modèle, année, immatriculation, n° de série) ; #/moto/nouvelle
 //   #/fiche         carnet d'entretien de la moto pour un acheteur (à enregistrer en PDF)
-import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, avantAchat, aMoi, adresseFacture, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
+import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, avantAchat, aMoi, adresseFacture, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, coutMoyenMois, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
 import * as S from './stockage.js';
 import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.10.1'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.11.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -294,11 +294,28 @@ function historique() {
 /* ---------- bilan ---------- */
 
 let par = 'mois';
+// Moyenne par mois : « tout compris » ou seulement « carburant et assurance » (le choix est retenu sur le téléphone).
+let moyenne = localStorage.getItem('cm.moyenne') === 'base' ? 'base' : 'tout';
+function carteMoyenne(T, m, jour) {
+  const c = coutMoyenMois(T, m, jour);
+  if (!c || !c.tout) return '';
+  const postes = moyenne === 'tout' ? POSTES : POSTES.filter(([k]) => k === 'carburant' || k === 'assurance');
+  const max = Math.max(...postes.map(([k]) => c[k]), 0.01);
+  const duree = c.mois < 1.05 ? 'un mois' : `${fixe(c.mois, 1).replace(/,0$/, '')} mois`;
+  return `<section class="carte moyenne" aria-label="Par mois en moyenne">
+    <h2>Par mois en moyenne</h2>
+    <div class="segments" role="group" aria-label="Ce qui est compté"><button data-moyenne="tout" aria-pressed="${moyenne === 'tout'}">Tout compris</button><button data-moyenne="base" aria-pressed="${moyenne === 'base'}">Carburant et assurance</button></div>
+    <p class="cout-total"><strong>${euros(c[moyenne], 0)}</strong><span>par mois</span></p>
+    <ul class="postes">${postes.filter(([k]) => c[k] > 0).map(([k, nom]) => `<li><span class="nom">${nom}</span><span class="montant">${euros(c[k], 0)}</span><span class="barre"><i style="width:${Math.max(2, Math.round(c[k] / max * 100))}%"></i></span></li>`).join('')}</ul>
+    <p class="detail">${m.achat ? `Depuis l'achat le ${h(dateLongue(c.debut))}` : `Depuis le ${h(dateLongue(c.debut))}`}, sur ${duree}.${moyenne === 'base' ? ' Sans les entretiens ni les autres frais.' : ''}</p>
+  </section>`;
+}
 // « 42,1 L » si tous les pleins ont leurs litres ; sinon on dit combien sont notés et ce qui est estimé.
 function litresDetail(b) {
   const notes = `${nb(b.litresNotes, 1)} L notés sur ${b.pleinsAvecLitres} plein${b.pleinsAvecLitres > 1 ? 's' : ''}`;
   if (b.pleinsAvecLitres === b.pleins) return `${nb(b.litres, 1)} L`;
-  if (b.estime) return `≈ ${nb(b.litres, 1)} L<small>${b.pleinsAvecLitres ? notes + ', le reste' : 'tout'} estimé d'après le prix</small>`;
+  // La précision passe sur sa propre ligne, en pleine largeur (sinon elle écrase la colonne des intitulés).
+  if (b.estime) return `≈ ${nb(b.litres, 1)} L</dd><dd class="sous">${b.pleinsAvecLitres ? notes + ', le reste' : 'tout'} estimé d'après le prix`;
   return b.pleinsAvecLitres ? notes : '–';
 }
 // Ce que coûte la moto dans une période : total, par km, et chaque poste (barre à la part du total).
@@ -335,6 +352,7 @@ function bilan() {
   };
   const cartes = P.map(carte).join('');
   app.innerHTML = `${titreOnglet('Bilan')}
+    ${carteMoyenne(T, m, jour)}
     <div class="segments" role="group" aria-label="Période"><button data-par="mois" aria-pressed="${par === 'mois'}">Par mois</button><button data-par="annee" aria-pressed="${par === 'annee'}">Par année</button></div>
     ${cartes || '<p class="vide">Le bilan apparaît après la première saisie.</p>'}
     <p class="aide">Le coût compte les prix notés (pleins, entretiens, autres frais) et l'assurance du profil de la moto, répartie jour par jour${m.assurances?.length ? '' : ` (<a href="#/moto/${encodeURIComponent(m.id)}">ajoute-la dans le profil</a>)`}. La consommation se calcule d'un plein à l'autre (réservoir rempli à chaque fois). « ≈ » : des pleins sans litres notés, estimés d'après leur prix et le prix moyen du litre.</p>`;
@@ -674,6 +692,7 @@ app.addEventListener('click', ev => {
   else if (b.dataset.moto) { S.setMoto(b.dataset.moto); toast(`${S.moto().nom} affichée`); retour('#/'); }
   else if (b.dataset.action === 'pdf-partager' || b.dataset.action === 'pdf-telecharger') pdf(b.dataset.action === 'pdf-partager', b);
   else if (b.dataset.par) { par = b.dataset.par; bilan(); }
+  else if (b.dataset.moyenne) { moyenne = b.dataset.moyenne; localStorage.setItem('cm.moyenne', moyenne); bilan(); }
   else if (b.dataset.suppr && confirm('Supprimer cette ligne du carnet ?')) { S.faire({ op: 'suppr', cle: b.dataset.suppr }); toast('Ligne supprimée'); }
   else if (b.dataset.action === 'importer' && lu?.entrees.length) { const m = motoPourEcrire(S.moto().id, S.motos()); S.faire({ op: 'import', entrees: lu.entrees.map(e => (m ? { ...e, moto: m } : e)) }); toast(`${lu.entrees.length} lignes ajoutées`); lu = null; remplacer('#/historique'); }
   else if (b.dataset.action === 'exporter') {

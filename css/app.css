@@ -299,8 +299,8 @@ textarea { font-size: .9375rem; font-family: ui-monospace, monospace; }
 .categories .puce:has(input:focus-visible) { outline: 3px solid var(--accent-texte); outline-offset: 2px; }
 
 /* Contrôle segmenté (bilan par mois / par année) */
-.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; margin-bottom: 8px; border-radius: 10px; background: var(--jauge); }
-.segments button { min-height: 44px; border: 0; border-radius: 8px; background: none; color: var(--encre); font: inherit; font-size: .9375rem; cursor: pointer; }
+.segments { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; margin-bottom: 8px; border-radius: 10px; background: var(--jauge); }
+.segments button { flex: 1 1 0; min-width: min-content; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--encre); font: inherit; font-size: .9375rem; cursor: pointer; }
 .segments button[aria-pressed="true"] { background: var(--carte); font-weight: 650; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 
 /* ---------- historique ---------- */
@@ -314,10 +314,14 @@ textarea { font-size: .9375rem; font-family: ui-monospace, monospace; }
 .periode-bilan { margin-top: 12px; }
 .periode-bilan h2 { margin-bottom: 10px; }
 .periode-bilan h3 { margin: 14px 0 6px; font: 600 1.125rem/1.2 var(--titres); color: var(--doux); }
-.periode-bilan dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 8px 16px; margin: 0; }
+.periode-bilan dl { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(55%); gap: 8px 16px; margin: 0; }
 .periode-bilan dt { color: var(--doux); }
 .periode-bilan dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.periode-bilan dd small { display: block; color: var(--doux); font-size: .8125rem; }
+.periode-bilan dd.sous { grid-column: 1 / -1; margin-top: -6px; color: var(--doux); font-size: .8125rem; }
+.moyenne { margin-bottom: 20px; }
+.moyenne h2 { margin-bottom: 10px; }
+.moyenne .segments { margin-bottom: 14px; }
+.moyenne .detail { margin: 12px 0 0; }
 .periode-bilan .detail { margin: 12px 0 0; }
 .carburant-ligne { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .carburant-ligne .detail { font-variant-numeric: tabular-nums; }
