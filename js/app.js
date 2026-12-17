@@ -13,7 +13,7 @@ import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, dernier
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.4.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.4.1'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
