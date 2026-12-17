@@ -9,7 +9,7 @@ import { TYPES, ENTRETIENS, etat, dernierKm, bilanCarburant, bilansPar, lireNomb
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.0.2'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.1.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -66,7 +66,7 @@ function accueil() {
     </a>`;
   };
   const mois = jour.slice(0, 7), annee = jour.slice(0, 4);
-  const bilan = (nom, b) => `<div class="periode"><span class="nom">${h(nom)}</span><span class="detail">${b.pleins ? [euros(b.prix, 0), nb(b.litres, 1) + ' L', b.conso ? fixe(b.conso, 1) + ' L/100' : null].filter(Boolean).join(' · ') : 'Aucun plein'}</span></div>`;
+  const bilan = (nom, b) => `<div class="periode"><span class="nom">${h(nom)}</span><span class="detail">${b.pleins ? [euros(b.prix, 0), (b.estime ? '≈ ' : '') + nb(b.litres, 1) + ' L', b.conso ? (b.estime ? '≈ ' : '') + fixe(b.conso, 1) + ' L/100' : null].filter(Boolean).join(' · ') : 'Aucun plein'}</span></div>`;
   app.innerHTML = `
     ${entete('Carnet moto', false, `<a class="bouton-icone" href="#/reglages" aria-label="Réglages">${ICONES.reglages}</a>`)}
     ${compteur != null ? `<p class="compteur">Compteur : <strong>${nb(compteur)} km</strong></p>` : ''}
@@ -146,9 +146,9 @@ function bilan() {
     <h2>${h(par === 'mois' ? moisNom(b.periode) : b.periode)}</h2>
     <dl>
       <dt>Dépensé</dt><dd>${euros(b.prix)}</dd>
-      <dt>Litres</dt><dd>${nb(b.litres, 1)} L · ${b.pleins} plein${b.pleins > 1 ? 's' : ''}</dd>
+      <dt>Litres</dt><dd>${b.estime ? '≈ ' : ''}${nb(b.litres, 1)} L · ${b.pleins} plein${b.pleins > 1 ? 's' : ''}</dd>
       <dt>Distance</dt><dd>${b.km ? nb(b.km) + ' km' : '–'}</dd>
-      <dt>Consommation</dt><dd>${b.conso ? fixe(b.conso, 1) + ' L/100 km' : '–'}</dd>
+      <dt>Consommation</dt><dd>${b.conso ? (b.estime ? '≈ ' : '') + fixe(b.conso, 1) + ' L/100 km' : '–'}</dd>
       <dt>Coût aux 100 km</dt><dd>${b.cout100 ? euros(b.cout100) : '–'}</dd>
       <dt>Prix moyen du litre</dt><dd>${b.prixLitre ? euros(b.prixLitre, 3) : '–'}</dd>
     </dl>
@@ -157,7 +157,7 @@ function bilan() {
   app.innerHTML = `${entete('Bilan')}
     <div class="puces"><button class="puce${par === 'mois' ? ' active' : ''}" data-par="mois">Par mois</button><button class="puce${par === 'annee' ? ' active' : ''}" data-par="annee">Par année</button></div>
     ${B.length ? B.map(carte).join('') : '<p class="vide">Le bilan apparaît après le premier plein.</p>'}
-    <p class="aide">La consommation se calcule d'un plein à l'autre (réservoir rempli à chaque fois) : il faut le kilométrage de chaque plein.</p>`;
+    <p class="aide">La consommation se calcule d'un plein à l'autre (réservoir rempli à chaque fois) : il faut le kilométrage de chaque plein. « ≈ » : des pleins sans litres notés, estimés d'après leur prix et le prix moyen du litre.</p>`;
 }
 
 /* ---------- réglages ---------- */

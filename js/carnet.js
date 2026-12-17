@@ -148,23 +148,28 @@ export function bilanCarburant(entrees, filtre = () => true) {
   const pleins = ecrireCarnetOrdre(entrees).filter(e => e.type === 'plein');
   const dedans = pleins.filter(e => filtre(e.date));
   const avecKm = pleins.filter(e => e.km != null).sort((a, b) => a.km - b.km || a.date.localeCompare(b.date));
-  // dist : tous les km faits (depuis le plein d'avant) ; distL et distP : ceux des pleins dont on a les litres, le prix.
+  // Plein sans litres mais avec le prix : litres estimés au prix moyen du litre de tout le carnet.
+  const complets = pleins.filter(e => e.litres && e.prix != null);
+  const prixRef = complets.length ? complets.reduce((s, e) => s + e.prix, 0) / complets.reduce((s, e) => s + e.litres, 0) : null;
+  const litresDe = e => e.litres ?? (e.prix != null && prixRef ? e.prix / prixRef : null);
+  // dist : tous les km faits (depuis le plein d'avant) ; distL et distP : ceux des pleins dont on a (ou estime) les litres, le prix.
   let dist = 0, distL = 0, litresConso = 0, distP = 0, prixConso = 0;
   avecKm.forEach((e, i) => {
     if (i === 0 || !filtre(e.date) || !(e.km > avecKm[i - 1].km)) return;
-    const d = e.km - avecKm[i - 1].km;
+    const d = e.km - avecKm[i - 1].km, l = litresDe(e);
     dist += d;
-    if (e.litres != null) { distL += d; litresConso += e.litres; }
+    if (l != null) { distL += d; litresConso += l; }
     if (e.prix != null) { distP += d; prixConso += e.prix; }
   });
-  const litres = dedans.reduce((s, e) => s + (e.litres ?? 0), 0), prix = dedans.reduce((s, e) => s + (e.prix ?? 0), 0);
+  const litres = dedans.reduce((s, e) => s + (litresDe(e) ?? 0), 0), prix = dedans.reduce((s, e) => s + (e.prix ?? 0), 0);
   const avecLesDeux = dedans.filter(e => e.litres && e.prix != null);
   const prixLitre = avecLesDeux.length ? avecLesDeux.reduce((s, e) => s + e.prix, 0) / avecLesDeux.reduce((s, e) => s + e.litres, 0) : null;
   return {
     pleins: dedans.length, litres, prix, km: dist,
+    estime: dedans.some(e => e.litres == null && litresDe(e) != null), // des litres viennent du prix
     conso: distL > 0 ? litresConso / distL * 100 : null, // L/100 km
     cout100: distP > 0 ? prixConso / distP * 100 : null,  // € pour 100 km
-    prixLitre,
+    prixLitre, // seulement les pleins où litres et prix sont notés
   };
 }
 
