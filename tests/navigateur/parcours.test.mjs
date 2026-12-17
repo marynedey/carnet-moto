@@ -23,20 +23,26 @@ function serveur() {
   });
 }
 
-/** Faux GitHub : le fichier carnet.csv du dépôt, avec son sha. */
+/** Faux GitHub : les fichiers du dépôt (carnet.csv, motos.json) avec leur sha. `texte`, `sha` : ceux de carnet.csv. */
 function fauxGitHub(page, depot) {
-  const etat = { texte: null, sha: null, n: 0, puts: [] };
+  const fichiers = {}, etat = {
+    n: 0, puts: [], fichiers,
+    get texte() { return fichiers['carnet.csv']?.texte ?? null; }, set texte(t) { (fichiers['carnet.csv'] ??= {}).texte = t; },
+    get sha() { return fichiers['carnet.csv']?.sha ?? null; }, set sha(v) { (fichiers['carnet.csv'] ??= {}).sha = v; },
+  };
   page.route('https://api.github.com/**', async route => {
     const req = route.request(), url = new URL(req.url());
     if (req.headers().authorization !== `Bearer ${JETON}`) return route.fulfill({ status: 401, json: { message: 'Bad credentials' } });
     if (url.pathname === `/repos/${depot}`) return route.fulfill({ json: { default_branch: 'main' } });
-    if (url.pathname === `/repos/${depot}/contents/carnet.csv`) {
-      if (req.method() === 'GET') return etat.texte == null ? route.fulfill({ status: 404, json: { message: 'Not Found' } }) : route.fulfill({ json: { content: Buffer.from(etat.texte).toString('base64'), sha: etat.sha } });
+    const m = url.pathname.match(new RegExp(`^/repos/${depot}/contents/(.+)$`));
+    if (m) {
+      const f = fichiers[decodeURIComponent(m[1])];
+      if (req.method() === 'GET') return f?.texte == null ? route.fulfill({ status: 404, json: { message: 'Not Found' } }) : route.fulfill({ json: { content: Buffer.from(f.texte).toString('base64'), sha: f.sha } });
       if (req.method() === 'PUT') {
-        const b = JSON.parse(req.postData());
-        if ((b.sha ?? null) !== etat.sha) return route.fulfill({ status: 409, json: { message: 'conflict' } });
-        etat.texte = Buffer.from(b.content, 'base64').toString(); etat.sha = 'sha' + ++etat.n; etat.puts.push(b.message);
-        return route.fulfill({ json: { content: { sha: etat.sha } } });
+        const b = JSON.parse(req.postData()), g = (fichiers[decodeURIComponent(m[1])] ??= { texte: null, sha: null });
+        if ((b.sha ?? null) !== g.sha) return route.fulfill({ status: 409, json: { message: 'conflict' } });
+        g.texte = Buffer.from(b.content, 'base64').toString(); g.sha = 'sha' + ++etat.n; etat.puts.push(b.message);
+        return route.fulfill({ json: { content: { sha: g.sha } } });
       }
     }
     return route.fulfill({ status: 404, json: { message: 'Not Found' } });
@@ -61,7 +67,7 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.goto(base + '#/noter/pression');
     await page.fill('input[name=km]', '12 000');
     await page.click('text=Enregistrer');
-    await page.getByText('Il y a', { exact: false }).or(page.getByText("Aujourd'hui")).first().waitFor();
+    await page.getByText('Dans 14 jours').waitFor();
 
     // Réglages : mauvais jeton refusé, puis le bon : la saisie en attente part.
     await page.goto(base + '#/reglages');
@@ -115,14 +121,18 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.getByText('Compteur :').waitFor();
     await photo('5-accueil');
 
-    // Autre entretien (garage) : la note est obligatoire et sert de titre dans l'historique.
-    await page.click('text=Autre entretien (garage');
+    // Accueil : ce qu'il reste avant le prochain entretien.
+    await page.getByText('Dans 14 jours ou 500 km').waitFor();
+
+    // Autre entretien : une catégorie, la note est obligatoire et sert de titre dans l'historique.
+    await page.click('text=Autre entretien : pneus');
+    await page.locator('.categories label', { hasText: 'Fourche et suspension' }).click();
     await page.fill('input[name=km]', '12260');
     await page.fill('input[name=prix]', '180');
     await page.fill('input[name=note]', 'Joints spi de fourche');
     await page.click('text=Enregistrer');
     await page.getByText('Enregistré dans carnet.csv').waitFor();
-    assert.match(gh.texte, /;autre;12260;;180;Joints spi de fourche\n$/);
+    assert.match(gh.texte, /;suspension;12260;;180;Joints spi de fourche\n$/);
 
     // Modifier une ligne depuis l'historique : km corrigé, graissage → nettoyage.
     await page.goto(base + '#/historique');
@@ -139,6 +149,40 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     assert.match(gh.texte, /;nettoyage;12255;;;\n/);
     assert.doesNotMatch(gh.texte, /;graissage;12250;/);
     assert.equal(gh.puts.at(-1).includes('modifiée'), true);
+
+    await page.locator('.puce', { hasText: 'Fourche et suspension' }).click();
+    assert.equal(await page.locator('.entree').count(), 1);
+
+    // Carnet pour un acheteur : entretiens, catégorie, pas de prix par défaut.
+    await page.goto(base + '#/fiche');
+    await page.locator('.feuille').getByText('Fourche et suspension : Joints spi de fourche').waitFor();
+    assert.equal(await page.locator('.feuille').getByText('180').count(), 0);
+    await page.getByText('Prix payés').click();
+    await page.locator('.feuille').getByText('180,00 €').first().waitFor();
+    await photo('7-fiche');
+
+    // Une 2e moto : profil dans motos.json, ses lignes avec la colonne « moto », l'accueil ne montre qu'elle.
+    await page.goto(base + '#/');
+    await page.click('[aria-label="Changer de moto"]');
+    await page.click('text=Ajouter une moto');
+    await page.fill('input[name=nom]', 'CB500');
+    await page.fill('input[name=modele]', 'Honda CB500F');
+    await page.click('text=Ajouter la moto');
+    await page.getByRole('heading', { name: 'CB500' }).waitFor();
+    await page.getByText('Jamais noté').first().waitFor();
+    await page.goto(base + '#/noter/graissage');
+    await page.fill('input[name=km]', '30000');
+    await page.click('text=Enregistrer');
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.match(gh.fichiers['motos.json'].texte, /"id": "moto"[\s\S]*"id": "cb500"/);
+    assert.match(gh.texte, /^date;type;km;litres;prix;note;moto\n/);
+    assert.match(gh.texte, /;graissage;30000;;;;cb500\n$/);
+    await page.goto(base + '#/historique');
+    assert.equal(await page.locator('.entree').count(), 1);
+    await photo('8-autre-moto');
+    await page.goto(base + '#/motos');
+    await page.locator('.moto button', { hasText: 'Ma moto' }).click();
+    await page.getByRole('heading', { name: 'Ma moto' }).waitFor();
 
     // Suppression d'une ligne.
     await page.goto(base + '#/historique');

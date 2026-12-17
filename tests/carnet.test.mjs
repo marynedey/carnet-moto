@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lireNombre, lireDate, lireCarnet, ecrireCarnet, appliquer, cle, etat, bilanCarburant, bilansPar, lireHistorique, dernierKm, REGLAGES_DEFAUT } from '../js/carnet.js';
+import { echeance, lireMotos, appliquerMotos, deLaMoto, motoPourEcrire, nouvelId, MOTO_DEFAUT, lireNombre, lireDate, lireCarnet, ecrireCarnet, appliquer, cle, etat, bilanCarburant, bilansPar, lireHistorique, dernierKm, REGLAGES_DEFAUT } from '../js/carnet.js';
 
 test('nombres à la française', () => {
   assert.equal(lireNombre('12,5'), 12.5);
@@ -117,6 +117,52 @@ test('import d’un historique venu d’ailleurs', () => {
   assert.equal(r.entrees.length, 2);
   assert.equal(r.ignorees, 1);
   assert.deepEqual(r.entrees[0], { date: '2026-12-05', type: 'plein', km: 10250, litres: 12.5, prix: 23.75, note: '' });
-  const r2 = lireHistorique('date;type;km\n2026-03-01;Graissage chaîne;8000\n2026-03-02;pneus;8100');
-  assert.deepEqual(r2.entrees.map(e => e.type), ['graissage', 'pression']);
+  const r2 = lireHistorique('date;type;km\n2026-03-01;Graissage chaîne;8000\n2026-03-02;pression pneus;8100\n2026-03-03;Pneu arrière;8200\n2026-03-04;Vidange;8300\n2026-03-05;Tension chaîne;8400');
+  assert.deepEqual(r2.entrees.map(e => e.type), ['graissage', 'pression', 'pneus', 'moteur', 'chaine']);
+});
+
+test('échéance : ce qu’il reste avant le prochain entretien', () => {
+  const R = { graissage: { jours: 14, km: 500 }, nettoyage: { jours: 30, km: 1000 }, pression: { jours: 14, km: null } };
+  const e = [
+    { date: '2026-12-07', type: 'nettoyage', km: 23375, note: '' },
+    { date: '2026-12-08', type: 'pression', km: 23400, note: '' },
+    { date: '2026-12-13', type: 'plein', km: 23525, litres: null, prix: 16.89, note: '' },
+  ];
+  assert.equal(echeance(etat(e, 'graissage', R, '2026-12-17')), 'Dans 4 jours ou 350 km');
+  assert.equal(echeance(etat(e, 'nettoyage', R, '2026-12-17')), 'Dans 20 jours ou 850 km');
+  assert.equal(echeance(etat(e, 'pression', R, '2026-12-21')), 'Dans 1 jour');
+  assert.equal(echeance(etat(e, 'pression', R, '2026-12-22')), "À faire aujourd'hui");
+  assert.equal(echeance(etat(e, 'graissage', R, '2026-12-24')), 'En retard de 3 jours');
+  const loin = [...e, { date: '2026-12-25', type: 'plein', km: 24000, note: '' }];
+  assert.equal(echeance(etat(loin, 'graissage', R, '2026-12-25')), 'En retard de 4 jours et 125 km');
+  assert.equal(echeance(etat([], 'graissage', R, '2026-12-25')), 'Jamais noté');
+});
+
+test('plusieurs motos : profils, colonne « moto », lignes de chaque moto', () => {
+  assert.deepEqual(appliquerMotos(lireMotos(''), []), [MOTO_DEFAUT]);
+  // Ajouter une 2e moto sans avoir touché à la première : la première reste en tête (ses lignes n'ont pas de colonne moto).
+  let M = appliquerMotos([], [{ op: 'moto', moto: { id: 'cb500', nom: 'CB500' } }]);
+  assert.deepEqual(M.map(m => m.id), ['moto', 'cb500']);
+  M = appliquerMotos(M, [{ op: 'moto', moto: { id: 'moto', nom: 'MT-07', modele: 'Yamaha MT-07' } }]);
+  assert.equal(M[0].nom, 'MT-07');
+  assert.equal(nouvelId('CB 500 F', M), 'cb-500-f');
+  assert.equal(nouvelId('CB500', M), 'cb500-2');
+  assert.equal(motoPourEcrire('moto', M), undefined);
+  const lignes = [
+    { date: '2026-12-01', type: 'graissage', km: 100, litres: null, prix: null, note: '' },
+    { date: '2026-12-02', type: 'graissage', km: 5000, litres: null, prix: null, note: '', moto: 'cb500' },
+  ];
+  const csv = ecrireCarnet(lignes);
+  assert.match(csv, /^date;type;km;litres;prix;note;moto\n2026-12-01;graissage;100;;;;\n2026-12-02;graissage;5000;;;;cb500\n$/);
+  assert.deepEqual(lireCarnet(csv), lignes);
+  assert.equal(deLaMoto(lignes, 'moto', M).length, 1);
+  const futur = lireCarnet('date;type;km\n2026-12-01;vidange-boite;100\n');
+  assert.equal(futur.length, 1); // gardée à la relecture et à l'écriture…
+  assert.match(ecrireCarnet(futur), /vidange-boite/);
+  assert.equal(deLaMoto(futur, 'moto', M).length, 0); // …mais pas affichée
+  assert.equal(deLaMoto(lignes, 'cb500', M)[0].km, 5000);
+  assert.notEqual(cle(lignes[0]), cle({ ...lignes[0], moto: 'cb500' }));
+  assert.doesNotMatch(ecrireCarnet(lignes.slice(0, 1)), /moto/); // une seule moto : pas de colonne
+  assert.equal(appliquerMotos(M, [{ op: 'moto-suppr', id: 'cb500' }]).length, 1);
+  assert.equal(appliquerMotos([MOTO_DEFAUT], [{ op: 'moto-suppr', id: 'moto' }]).length, 1); // jamais zéro moto
 });

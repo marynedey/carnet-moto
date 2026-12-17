@@ -3,14 +3,28 @@
 //   date;type;km;litres;prix;note
 //   2026-12-16;plein;12450;12,5;24,30;
 //   2026-12-10;graissage;12100;;;
+// Colonne « moto » en plus (dernière) dès qu'il y a plusieurs motos : vide = la première moto de motos.json.
 
-export const TYPES = {
-  graissage: { id: 'graissage', nom: 'Graissage', long: 'Chaîne graissée', titre: 'Graissage de la chaîne' },
-  nettoyage: { id: 'nettoyage', nom: 'Nettoyage', long: 'Chaîne nettoyée + graissée', titre: 'Nettoyage + graissage de la chaîne' },
-  pression: { id: 'pression', nom: 'Pression', long: 'Pression des pneus', titre: 'Pression des pneus' },
-  plein: { id: 'plein', nom: 'Plein', long: "Plein d'essence", titre: "Plein d'essence" },
-  autre: { id: 'autre', nom: 'Autre', long: 'Autre entretien', titre: 'Autre entretien' }, // garage, réparation… (la note dit quoi, pas de rappel)
+// Catégories (filtres de l'historique, carnet pour un acheteur).
+export const CATEGORIES = {
+  carburant: 'Pleins', chaine: 'Chaîne', pneus: 'Pneus', freins: 'Freins', moteur: 'Moteur', suspension: 'Fourche et suspension',
+  electricite: 'Électricité', revision: 'Révision', autre: 'Autre',
 };
+export const TYPES = {
+  graissage: { id: 'graissage', nom: 'Graissage', long: 'Chaîne graissée', titre: 'Graissage de la chaîne', categorie: 'chaine' },
+  nettoyage: { id: 'nettoyage', nom: 'Nettoyage', long: 'Chaîne nettoyée + graissée', titre: 'Nettoyage + graissage de la chaîne', categorie: 'chaine' },
+  pression: { id: 'pression', nom: 'Pression', long: 'Pression des pneus', titre: 'Pression des pneus', categorie: 'pneus' },
+  plein: { id: 'plein', nom: 'Plein', long: "Plein d'essence", titre: "Plein d'essence", categorie: 'carburant' },
+};
+// Les autres entretiens (garage, réparations…) : le type est la catégorie, la note dit ce qui a été fait ; pas de rappel.
+export const LIBRES = ['chaine', 'pneus', 'freins', 'moteur', 'suspension', 'electricite', 'revision', 'autre'];
+const EXEMPLES = {
+  chaine: 'tension, kit chaîne…', pneus: 'pneu arrière changé…', freins: 'plaquettes, liquide de frein…', moteur: 'vidange, filtre à air, bougies…',
+  suspension: 'joints spi, huile de fourche…', electricite: 'batterie, ampoule…', revision: 'révision des 24 000 km…', autre: '',
+};
+for (const id of LIBRES) TYPES[id] = { id, nom: CATEGORIES[id], long: CATEGORIES[id], titre: 'Autre entretien', categorie: id, libre: true, exemple: EXEMPLES[id] };
+/** Ce qu'on affiche d'une ligne : pour un autre entretien, ce qui a été fait. */
+export const libelle = e => (TYPES[e.type].libre && e.note ? e.note : TYPES[e.type].long);
 export const ENTRETIENS = ['graissage', 'nettoyage', 'pression'];
 export const REGLAGES_DEFAUT = {
   graissage: { jours: 14, km: 500 },
@@ -18,6 +32,7 @@ export const REGLAGES_DEFAUT = {
   pression: { jours: 14, km: null },
 };
 export const ENTETE = 'date;type;km;litres;prix;note';
+export const ENTETE_MOTOS = ENTETE + ';moto';
 
 /* ---------- nombres et dates ---------- */
 
@@ -77,12 +92,14 @@ export function lireCarnet(texte) {
   const tete = decouper(lignes[0], ';').map(c => c.toLowerCase());
   const col = nom => tete.indexOf(nom);
   const debut = col('date') >= 0 ? 1 : 0;
-  const idx = debut ? { date: col('date'), type: col('type'), km: col('km'), litres: col('litres'), prix: col('prix'), note: col('note') } : { date: 0, type: 1, km: 2, litres: 3, prix: 4, note: 5 };
+  const idx = debut ? { date: col('date'), type: col('type'), km: col('km'), litres: col('litres'), prix: col('prix'), note: col('note'), moto: col('moto') } : { date: 0, type: 1, km: 2, litres: 3, prix: 4, note: 5, moto: 6 };
   const out = [];
   for (const l of lignes.slice(debut)) {
     const c = decouper(l, ';'), date = lireDate(c[idx.date]), type = (c[idx.type] ?? '').toLowerCase();
-    if (!date || !TYPES[type]) continue;
-    out.push({ date, type, km: lireNombre(c[idx.km]), litres: lireNombre(c[idx.litres]), prix: lireNombre(c[idx.prix]), note: idx.note >= 0 ? c[idx.note] ?? '' : '' });
+    if (!date || !type) continue; // un type inconnu (venu d'une version plus récente) est gardé tel quel, sans être affiché
+    const e = { date, type, km: lireNombre(c[idx.km]), litres: lireNombre(c[idx.litres]), prix: lireNombre(c[idx.prix]), note: idx.note >= 0 ? c[idx.note] ?? '' : '' };
+    if (idx.moto >= 0 && c[idx.moto]) e.moto = c[idx.moto];
+    out.push(e);
   }
   return out;
 }
@@ -90,11 +107,12 @@ export function lireCarnet(texte) {
 /** Trie par date (l'ordre d'écriture est gardé pour un même jour) et écrit le CSV. */
 export function ecrireCarnet(entrees) {
   const triees = entrees.map((e, i) => [e, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(([e]) => e);
-  return [ENTETE, ...triees.map(e => [e.date, e.type, e.km == null ? '' : String(Math.round(e.km)), ecrireNombre(e.litres), ecrireNombre(e.prix), echapper(e.note ?? '')].join(';'))].join('\n') + '\n';
+  const motos = triees.some(e => e.moto); // la colonne « moto » n'apparaît qu'avec plusieurs motos
+  return [motos ? ENTETE_MOTOS : ENTETE, ...triees.map(e => [e.date, e.type, e.km == null ? '' : String(Math.round(e.km)), ecrireNombre(e.litres), ecrireNombre(e.prix), echapper(e.note ?? ''), ...(motos ? [echapper(e.moto ?? '')] : [])].join(';'))].join('\n') + '\n';
 }
 
 /** Identité d'une ligne (pour la supprimer ou éviter un doublon). */
-export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|');
+export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|') + (e.moto ? '|' + e.moto : '');
 
 /** Applique des opérations en attente : { op: 'ajout', entree }, { op: 'suppr', cle }, { op: 'modif', cle, entree }, { op: 'import', entrees }. */
 export function appliquer(entrees, ops) {
@@ -106,6 +124,36 @@ export function appliquer(entrees, ops) {
     else if (o.op === 'import') { const deja = new Set(res.map(cle)); res.push(...o.entrees.filter(e => !deja.has(cle(e)))); }
   }
   return res;
+}
+
+/* ---------- motos (profils, fichier motos.json) ---------- */
+
+// { id, nom, modele, annee, immat, vin } ; sans fichier, une seule moto : « Ma moto ».
+export const MOTO_DEFAUT = { id: 'moto', nom: 'Ma moto' };
+export function lireMotos(texte) {
+  try { const l = JSON.parse(texte || '[]'); return Array.isArray(l) ? l.filter(m => m && m.id) : []; } catch { return []; }
+}
+export const listeMotos = stockees => (stockees.length ? stockees : [MOTO_DEFAUT]);
+export const ecrireMotos = liste => JSON.stringify(liste, null, 2) + '\n';
+/** Opérations sur les profils : { op: 'moto', moto } (ajout ou modification), { op: 'moto-suppr', id }. */
+export function appliquerMotos(stockees, ops) {
+  let res = [...listeMotos(stockees)];
+  for (const o of ops) {
+    if (o.op === 'moto') { const i = res.findIndex(m => m.id === o.moto.id); if (i >= 0) res[i] = { ...res[i], ...o.moto }; else res.push(o.moto); }
+    else if (o.op === 'moto-suppr' && res.length > 1) res = res.filter(m => m.id !== o.id);
+  }
+  return res;
+}
+/** Les lignes d'une moto (une ligne sans moto est à la première), de types connus. */
+export const deLaMoto = (entrees, id, motos) => entrees.filter(e => TYPES[e.type] && (e.moto || motos[0].id) === id);
+/** Ce qu'on écrit dans la colonne « moto » : rien pour la première. */
+export const motoPourEcrire = (id, motos) => (id === motos[0].id ? undefined : id);
+/** Un identifiant court pour une nouvelle moto, tiré de son nom. */
+export function nouvelId(nom, motos) {
+  const base = String(nom).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'moto';
+  let id = base, n = 2;
+  while (motos.some(m => m.id === id)) id = `${base}-${n++}`;
+  return id;
 }
 
 /* ---------- état des entretiens ---------- */
@@ -127,7 +175,17 @@ export function etat(entrees, type, reglages = REGLAGES_DEFAUT, jour = aujourdhu
   const jours = Math.max(0, joursEntre(d.date, jour)), km = dernierKm(entrees);
   const kmDepuis = d.km != null && km != null ? km - d.km : null;
   const part = Math.min(1, Math.max(r.jours ? jours / r.jours : 0, r.km && kmDepuis != null ? kmDepuis / r.km : 0));
-  return { type, derniere: d, jours, kmDepuis, part, aFaire: part >= 1 };
+  const joursRestants = r.jours ? r.jours - jours : null, kmRestants = r.km && kmDepuis != null ? r.km - kmDepuis : null;
+  return { type, derniere: d, jours, kmDepuis, joursRestants, kmRestants, part, aFaire: part >= 1 };
+}
+
+/** Ce qu'il reste avant le prochain entretien : « Dans 4 j ou 125 km », « En retard de 3 j », « À faire aujourd'hui ». */
+export function echeance(st) {
+  if (!st.derniere) return 'Jamais noté';
+  const jr = st.joursRestants, kr = st.kmRestants, j = n => `${n} jour${n > 1 ? 's' : ''}`, k = n => `${n.toLocaleString('fr-FR')} km`;
+  if (!st.aFaire) return 'Dans ' + [jr != null ? j(jr) : null, kr != null ? k(kr) : null].filter(Boolean).join(' ou ');
+  const retard = [jr != null && jr < 0 ? j(-jr) : null, kr != null && kr < 0 ? k(-kr) : null].filter(Boolean);
+  return retard.length ? 'En retard de ' + retard.join(' et ') : "À faire aujourd'hui";
 }
 /** Le plein : km depuis le dernier, rapportés à la distance habituelle entre deux pleins. */
 function etatPlein(entrees, jour) {
@@ -137,7 +195,7 @@ function etatPlein(entrees, jour) {
   const ecarts = avecKm.slice(1).map((e, i) => e.km - avecKm[i].km).filter(x => x > 0);
   const habituel = ecarts.length ? ecarts.reduce((a, b) => a + b, 0) / ecarts.length : null, km = dernierKm(entrees);
   const kmDepuis = d.km != null && km != null ? km - d.km : null;
-  return { type: 'plein', derniere: d, jours: Math.max(0, joursEntre(d.date, jour)), kmDepuis, habituel, part: habituel && kmDepuis != null ? Math.min(1, kmDepuis / habituel) : 0, aFaire: false };
+  return { type: 'plein', derniere: d, jours: Math.max(0, joursEntre(d.date, jour)), kmDepuis, habituel, kmRestants: habituel && kmDepuis != null ? Math.round(habituel - kmDepuis) : null, part: habituel && kmDepuis != null ? Math.min(1, kmDepuis / habituel) : 0, aFaire: false };
 }
 
 /* ---------- carburant ---------- */
@@ -206,7 +264,7 @@ export function lireHistorique(texte) {
   for (const l of lignes.slice(avecTete ? 1 : 0)) {
     const c = decouper(l, sep), date = lireDate(c[idx.date]);
     const brut = idx.type != null ? (c[idx.type] ?? '').toLowerCase() : 'plein';
-    const type = TYPES[brut] ? brut : /grais/.test(brut) ? 'graissage' : /nettoy/.test(brut) ? 'nettoyage' : /pression|pneu/.test(brut) ? 'pression' : /autre|garage|r[ée]vision|r[ée]paration/.test(brut) ? 'autre' : /plein|essence|carbu/.test(brut) || !brut ? 'plein' : null;
+    const type = TYPES[brut] ? brut : /grais/.test(brut) ? 'graissage' : /nettoy/.test(brut) ? 'nettoyage' : /pression/.test(brut) ? 'pression' : /pneu/.test(brut) ? 'pneus' : /frein|plaquette/.test(brut) ? 'freins' : /vidange|moteur|filtre|bougie/.test(brut) ? 'moteur' : /fourche|amortiss|suspension/.test(brut) ? 'suspension' : /batterie|[ée]lectri/.test(brut) ? 'electricite' : /r[ée]vision/.test(brut) ? 'revision' : /cha[iî]ne/.test(brut) ? 'chaine' : /autre|garage|r[ée]paration/.test(brut) ? 'autre' : /plein|essence|carbu/.test(brut) || !brut ? 'plein' : null;
     const e = { date, type, km: lireNombre(c[idx.km]), litres: idx.litres != null ? lireNombre(c[idx.litres]) : null, prix: idx.prix != null ? lireNombre(c[idx.prix]) : null, note: idx.note != null ? c[idx.note] ?? '' : '' };
     if (!date || !type || (e.km == null && e.litres == null && e.prix == null && type === 'plein')) { ignorees++; continue; }
     if (e.km != null) e.km = Math.round(e.km);

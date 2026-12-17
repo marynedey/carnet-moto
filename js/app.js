@@ -1,16 +1,19 @@
 // Carnet moto : routeur par ancre et écrans.
 //   #/              accueil : les 3 entretiens et le plein, le carburant du mois et de l'année
-//   #/noter/<type>  saisie (graissage, nettoyage, pression, plein, autre) : les quatre premiers sont aussi les raccourcis de l'icône
+//   #/noter/<type>  saisie (graissage, nettoyage, pression, plein : aussi les raccourcis de l'icône ; autre : un autre entretien, par catégorie)
 //   #/modifier/<clé> modifier une ligne (clé = cle(entree), encodée)
 //   #/historique    toutes les lignes : toucher pour modifier, × pour supprimer
 //   #/bilan         carburant par mois ou par année
 //   #/reglages      connexion GitHub, intervalles, import / export
 //   #/importer      import d'un historique (CSV collé ou fichier)
-import { TYPES, ENTRETIENS, etat, dernierKm, bilanCarburant, bilansPar, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet } from './carnet.js';
+//   #/motos         mes motos : choisir celle qu'on regarde, en ajouter une
+//   #/moto/<id>     profil d'une moto (nom, modèle, année, immatriculation, n° de série) ; #/moto/nouvelle
+//   #/fiche         carnet d'entretien de la moto pour un acheteur (à enregistrer en PDF)
+import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, dernierKm, bilanCarburant, bilansPar, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.2.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.3.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -28,6 +31,7 @@ const ICONES = {
   reglages: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   retour: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
   modifier: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  bas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   suppr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
 };
 
@@ -56,11 +60,12 @@ function accueil() {
   const E = S.entrees(), R = S.reglages(), jour = aujourdhui(), compteur = dernierKm(E);
   const ligne = type => {
     const st = etat(E, type, R, jour), d = st.derniere, t = TYPES[type];
+    // Ce qui compte : quand refaire l'entretien (le dernier est dans l'historique). Le plein : environ combien de km il reste.
     const detail = type === 'plein'
-      ? [ilya(st.jours), d?.litres != null ? nb(d.litres, 2) + ' L' : null, d?.prix != null ? euros(d.prix) : null].filter(Boolean).join(' · ')
-      : [ilya(st.jours), km(d?.km)].filter(Boolean).join(' · ');
+      ? (!d ? 'Jamais noté' : st.kmRestants != null ? (st.kmRestants > 0 ? `Dans ≈ ${nb(st.kmRestants)} km` : 'Bientôt') : `Dernier le ${jourCourt(d.date)}`)
+      : echeance(st);
     const rouge = st.aFaire || !d;
-    const titreBarre = type === 'plein' ? (st.habituel ? `${nb(st.kmDepuis)} km sur ${nb(st.habituel)} km habituels` : 'Autonomie : après 2 pleins avec les km') : `${Math.round(st.part * 100)} % de l'intervalle`;
+    const titreBarre = type === 'plein' ? (st.habituel ? `${nb(st.kmDepuis)} km sur ${nb(st.habituel)} km habituels` : 'Autonomie : après 2 pleins avec les km') : d ? `Fait ${ilya(st.jours).toLowerCase()}${d.km != null ? ' à ' + nb(d.km) + ' km' : ''}` : 'Jamais noté';
     return `<a class="ligne${rouge ? ' a-faire' : ''}" href="#/noter/${type}">
       <span class="texte"><span class="nom">${h(t.long)}${st.aFaire ? ' <span class="etiquette">À faire</span>' : ''}</span><span class="detail">${h(detail)}</span></span>
       <span class="plus" aria-label="Noter : ${h(t.long)}">${ICONES.plus}</span>
@@ -70,10 +75,10 @@ function accueil() {
   const mois = jour.slice(0, 7), annee = jour.slice(0, 4);
   const bilan = (nom, b) => `<div class="periode"><span class="nom">${h(nom)}</span><span class="detail">${b.pleins ? [euros(b.prix, 0), (b.estime ? '≈ ' : '') + nb(b.litres, 1) + ' L', b.conso ? (b.estime ? '≈ ' : '') + fixe(b.conso, 1) + ' L/100' : null].filter(Boolean).join(' · ') : 'Aucun plein'}</span></div>`;
   app.innerHTML = `
-    ${entete('Carnet moto', false, `<a class="bouton-icone" href="#/reglages" aria-label="Réglages">${ICONES.reglages}</a>`)}
+    <header class="entete"><a class="choix-moto" href="#/motos" aria-label="Changer de moto"><h1>${h(S.moto().nom)}</h1>${ICONES.bas}</a><a class="bouton-icone" href="#/reglages" aria-label="Réglages">${ICONES.reglages}</a></header>
     ${compteur != null ? `<p class="compteur">Compteur : <strong>${nb(compteur)} km</strong></p>` : ''}
     <section class="lignes">${[...ENTRETIENS, 'plein'].map(ligne).join('')}</section>
-    <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien (garage, réparation…)</a>
+    <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien : pneus, freins, vidange…</a>
     <section class="bloc">
       <h2>Carburant</h2>
       ${bilan(moisNom(mois), bilanCarburant(E, d => d.startsWith(mois)))}
@@ -90,41 +95,46 @@ function noter(type, existante = null) {
   if (existante) type = existante.type;
   const t = TYPES[type];
   if (!t) { location.hash = '#/'; return; }
-  const E = S.entrees(), compteur = dernierKm(E), v = existante ?? {};
+  const E = S.entrees(), compteur = dernierKm(E), v = existante ?? {}, M = S.motos();
+  const motoDeLaLigne = existante ? existante.moto || M[0].id : S.moto().id;
   const champ = (nom, val) => (val == null ? '' : h(nom === 'km' ? String(val) : String(val).replace('.', ',')));
   app.innerHTML = `
     ${entete(existante ? 'Modifier' : t.titre, true, existante ? `<button class="bouton-icone" data-action="supprimer" aria-label="Supprimer la ligne">${ICONES.suppr}</button>` : '')}
     <form class="formulaire" autocomplete="off">
-      ${existante ? `<label>Ce qui a été fait<select name="type">${Object.values(TYPES).map(x => `<option value="${x.id}"${x.id === type ? ' selected' : ''}>${h(x.long)}</option>`).join('')}</select></label>` : ''}
+      ${existante ? `<label>Catégorie<select name="type">${Object.values(TYPES).filter(x => !x.libre).map(x => `<option value="${x.id}"${x.id === type ? ' selected' : ''}>${h(x.long)}</option>`).join('')}<optgroup label="Autre entretien">${LIBRES.map(id => `<option value="${id}"${id === type ? ' selected' : ''}>${h(CATEGORIES[id])}</option>`).join('')}</optgroup></select></label>`
+        : t.libre ? `<fieldset class="categories"><legend>Catégorie</legend>${LIBRES.map(id => `<label class="puce"><input type="radio" name="categorie" value="${id}" required>${h(CATEGORIES[id])}</label>`).join('')}</fieldset>` : ''}
+      ${existante && M.length > 1 ? `<label>Moto<select name="moto">${M.map(m => `<option value="${h(m.id)}"${m.id === motoDeLaLigne ? ' selected' : ''}>${h(m.nom)}</option>`).join('')}</select></label>` : ''}
       <label>Date<input name="date" type="date" value="${h(v.date ?? aujourdhui())}" max="${aujourdhui()}" required></label>
       <label>Kilométrage<input name="km" inputmode="numeric" placeholder="${compteur != null ? h(nb(compteur)) : 'ex. 12 450'}" value="${existante ? champ('km', v.km) : compteur ?? ''}" enterkeyhint="next"></label>
       <label data-pour="plein">Litres<input name="litres" inputmode="decimal" placeholder="ex. 12,5" value="${champ('litres', v.litres)}" enterkeyhint="next"></label>
-      <label data-pour="plein autre"><span>Prix payé (€)<span class="facultatif" data-pour="autre"> (facultatif)</span></span><input name="prix" inputmode="decimal" placeholder="ex. 24,30" value="${champ('prix', v.prix)}" enterkeyhint="done"></label>
+      <label data-pour="plein libre"><span>Prix payé (€)<span class="facultatif" data-pour="libre"> (facultatif)</span></span><input name="prix" inputmode="decimal" placeholder="ex. 24,30" value="${champ('prix', v.prix)}" enterkeyhint="done"></label>
       <p class="aide" id="prix-litre" data-pour="plein"></p>
       <label><span data-pour-note>Note</span><input name="note" maxlength="200" value="${h(v.note ?? '')}"></label>
       <button class="principal" type="submit">Enregistrer</button>
     </form>
     ${ligneSync()}`;
-  const f = $('form'), typeChoisi = () => f.type?.value ?? type;
+  const f = $('form'), typeChoisi = () => f.type?.value ?? f.querySelector('[name=categorie]:checked')?.value ?? type;
   const adapter = () => {
-    const ty = typeChoisi();
-    for (const el of f.querySelectorAll('[data-pour]')) el.hidden = !el.dataset.pour.split(' ').includes(ty);
-    f.querySelector('[data-pour-note]').innerHTML = ty === 'autre' ? 'Ce qui a été fait' : 'Note <span class="facultatif">(facultatif)</span>';
-    f.note.placeholder = ty === 'autre' ? 'ex. joints spi de fourche, tension de la chaîne' : ty === 'plein' ? 'station, sans-plomb 98…' : '';
-    f.note.required = ty === 'autre';
+    const ty = typeChoisi(), libre = Boolean(TYPES[ty].libre);
+    for (const el of f.querySelectorAll('[data-pour]')) el.hidden = !el.dataset.pour.split(' ').some(p => p === ty || (p === 'libre' && libre));
+    f.querySelector('[data-pour-note]').innerHTML = libre ? 'Ce qui a été fait' : 'Note <span class="facultatif">(facultatif)</span>';
+    f.note.placeholder = libre ? (TYPES[ty].exemple ? 'ex. ' + TYPES[ty].exemple : '') : ty === 'plein' ? 'station, sans-plomb 98…' : '';
+    f.note.required = libre;
   };
+  for (const r of f.querySelectorAll('[name=categorie]')) r.addEventListener('change', adapter);
   const maj = () => { const l = lireNombre(f.litres.value), p = lireNombre(f.prix.value); $('#prix-litre').textContent = l && p ? `Soit ${euros(p / l, 3)} le litre` : ''; };
   f.litres.addEventListener('input', maj); f.prix.addEventListener('input', maj); maj();
   f.type?.addEventListener('change', adapter); adapter();
   if (type === 'plein' && !existante) setTimeout(() => f.km.select(), 50);
-  if (type === 'autre' && !existante) setTimeout(() => f.note.focus(), 50);
+
   f.addEventListener('submit', ev => {
     ev.preventDefault();
-    const ty = typeChoisi(), plein = ty === 'plein';
-    const entree = { date: f.date.value || aujourdhui(), type: ty, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: plein || ty === 'autre' ? lireNombre(f.prix.value) : null, note: f.note.value.trim() };
+    const ty = typeChoisi(), plein = ty === 'plein', libre = Boolean(TYPES[ty].libre);
+    const entree = { date: f.date.value || aujourdhui(), type: ty, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: plein || libre ? lireNombre(f.prix.value) : null, note: f.note.value.trim() };
+    const m = motoPourEcrire(f.moto?.value ?? motoDeLaLigne, M); if (m) entree.moto = m;
     if (entree.km != null) entree.km = Math.round(entree.km);
     if (plein && entree.litres == null && entree.prix == null) { toast('Indique au moins les litres ou le prix'); return; }
-    if (ty === 'autre' && !entree.note) { toast('Écris ce qui a été fait'); return; }
+    if (libre && !entree.note) { toast('Écris ce qui a été fait'); return; }
     if (!existante && entree.km != null && compteur != null && entree.km < compteur - 20000) { toast('Ce kilométrage paraît trop bas'); return; }
     if (existante) {
       if (cle(entree) !== cle(existante)) S.faire({ op: 'modif', cle: cle(existante), entree });
@@ -144,28 +154,31 @@ function noter(type, existante = null) {
 
 function modifier(arg) {
   let c = ''; try { c = decodeURIComponent(arg ?? ''); } catch { /* adresse abîmée */ }
-  const e = S.entrees().find(x => cle(x) === c);
+  const e = S.toutes().find(x => cle(x) === c);
   if (!e) { toast('Cette ligne n\'existe plus'); location.replace('#/historique'); return; }
   noter(null, e);
 }
 
 /* ---------- historique ---------- */
 
-const FILTRES = { tout: ['Tout', () => true], plein: ['Pleins', e => e.type === 'plein'], chaine: ['Chaîne', e => e.type === 'graissage' || e.type === 'nettoyage'], pression: ['Pneus', e => e.type === 'pression'], autre: ['Autres', e => e.type === 'autre'] };
+// Filtres : « Tout », puis les catégories qui ont des lignes (dans l'ordre de CATEGORIES).
 let filtre = 'tout';
 function historique() {
-  const E = S.entrees().map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).map(([e]) => e).filter(FILTRES[filtre][1]);
+  const T = S.entrees(), presentes = new Set(T.map(e => TYPES[e.type].categorie));
+  const filtres = [['tout', 'Tout'], ...Object.entries(CATEGORIES).filter(([c]) => presentes.has(c))];
+  if (!presentes.has(filtre)) filtre = 'tout';
+  const E = T.map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).map(([e]) => e).filter(e => filtre === 'tout' || TYPES[e.type].categorie === filtre);
   let mois = '';
   const lignes = E.map(e => {
     const m = e.date.slice(0, 7), titre = m !== mois ? `<h2 class="mois">${h(moisNom(m))}</h2>` : ''; mois = m;
-    const autre = e.type === 'autre' && e.note; // la note dit ce qui a été fait : elle sert de titre
-    const detail = [km(e.km), e.litres != null ? nb(e.litres, 2) + ' L' : null, e.prix != null ? euros(e.prix) : null, autre ? null : e.note || null].filter(Boolean).join(' · ');
-    return `${titre}<div class="entree"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(autre ? e.note : TYPES[e.type].long)}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span></span></a>
+    const libre = TYPES[e.type].libre; // la note dit ce qui a été fait : elle sert de titre, la catégorie passe dans le détail
+    const detail = [libre ? CATEGORIES[e.type] : null, km(e.km), e.litres != null ? nb(e.litres, 2) + ' L' : null, e.prix != null ? euros(e.prix) : null, libre ? null : e.note || null].filter(Boolean).join(' · ');
+    return `${titre}<div class="entree"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span></span></a>
       <button class="bouton-icone" data-suppr="${h(cle(e))}" aria-label="Supprimer">${ICONES.suppr}</button></div>`;
   }).join('');
   app.innerHTML = `${entete('Historique')}
-    <div class="puces">${Object.entries(FILTRES).map(([k, [nom]]) => `<button class="puce${k === filtre ? ' active' : ''}" data-filtre="${k}">${nom}</button>`).join('')}</div>
-    ${lignes ? lignes + '<p class="aide">Touche une ligne pour la modifier.</p>' : '<p class="vide">Rien de noté pour l\'instant.</p>'}
+    <div class="puces">${filtres.map(([k, nom]) => `<button class="puce${k === filtre ? ' active' : ''}" data-filtre="${k}">${nom}</button>`).join('')}</div>
+    ${lignes ? lignes + '<p class="aide">Touche une ligne pour la modifier.</p><a class="secondaire" href="#/fiche">Carnet d\'entretien pour un acheteur (PDF)</a>' : '<p class="vide">Rien de noté pour l\'instant.</p>'}
     ${ligneSync()}`;
 }
 
@@ -181,8 +194,11 @@ function litresDetail(b) {
 }
 function bilan() {
   const E = S.entrees(), B = bilansPar(E, par);
-  const entretiens = p => [...ENTRETIENS, 'autre'].map(t => [t, E.filter(e => e.type === t && e.date.startsWith(p)).length]).filter(([, n]) => n).map(([t, n]) => `${n} ${t === 'autre' ? `autre${n > 1 ? 's' : ''} entretien${n > 1 ? 's' : ''}` : TYPES[t].nom.toLowerCase() + (n > 1 ? 's' : '')}`).join(' · ');
-  const garage = p => E.filter(e => e.type === 'autre' && e.prix != null && e.date.startsWith(p)).reduce((t, e) => t + e.prix, 0);
+  const entretiens = p => [
+    ...ENTRETIENS.map(t => [TYPES[t].nom.toLowerCase(), E.filter(e => e.type === t && e.date.startsWith(p)).length]),
+    ...LIBRES.map(t => [CATEGORIES[t].toLowerCase(), E.filter(e => e.type === t && e.date.startsWith(p)).length]),
+  ].filter(([, n]) => n).map(([nom, n]) => `${nom}${n > 1 ? ` (${n})` : ''}`).join(' · ');
+  const garage = p => E.filter(e => TYPES[e.type].libre && e.prix != null && e.date.startsWith(p)).reduce((t, e) => t + e.prix, 0);
   const carte = b => `<section class="bloc periode-bilan">
     <h2>${h(par === 'mois' ? moisNom(b.periode) : b.periode)}</h2>
     <dl>
@@ -226,6 +242,8 @@ function reglages() {
     </form>
     <section class="bloc">
       <h2>Données</h2>
+      <a class="secondaire" href="#/fiche">Carnet d'entretien pour un acheteur (PDF)</a>
+      <a class="secondaire" href="#/motos">Mes motos</a>
       <a class="secondaire" href="#/importer">Importer un historique</a>
       <button class="secondaire" data-action="exporter">Télécharger le carnet (CSV)</button>
       ${S.configure() ? `<a class="secondaire" href="https://github.com/${h(c.depot)}/blob/HEAD/${S.FICHIER}" target="_blank" rel="noopener">Voir le fichier sur GitHub</a>` : ''}
@@ -269,6 +287,101 @@ function importer() {
   $('#colle').addEventListener('input', ev => montrer(ev.target.value));
 }
 
+/* ---------- motos ---------- */
+
+function motos() {
+  const M = S.motos(), active = S.moto().id, T = S.toutes();
+  app.innerHTML = `${entete('Mes motos')}
+    <section class="lignes">${M.map(m => {
+      const n = T.filter(e => (e.moto || M[0].id) === m.id).length, details = [m.modele, m.annee, m.immat].filter(Boolean).join(' · ');
+      return `<div class="moto${m.id === active ? ' active' : ''}">
+        <button class="texte" data-moto="${h(m.id)}"><span class="nom">${h(m.nom)}${m.id === active ? ' <span class="etiquette">Affichée</span>' : ''}</span><span class="detail">${h(details || `${n} ligne${n > 1 ? 's' : ''}`)}</span></button>
+        <a class="bouton-icone" href="#/moto/${encodeURIComponent(m.id)}" aria-label="Modifier ${h(m.nom)}">${ICONES.modifier}</a>
+      </div>`;
+    }).join('')}</section>
+    <a class="secondaire autre" href="#/moto/nouvelle">${ICONES.plus} Ajouter une moto</a>
+    <p class="aide">Touche une moto pour l'afficher : l'accueil, les saisies, l'historique, le bilan et le carnet pour un acheteur sont ceux de cette moto.</p>
+    ${ligneSync()}`;
+}
+
+function profilMoto(arg) {
+  const M = S.motos(), nouvelle = arg === 'nouvelle';
+  let id = ''; try { id = decodeURIComponent(arg ?? ''); } catch { /* adresse abîmée */ }
+  const m = nouvelle ? {} : M.find(x => x.id === id);
+  if (!m) { location.replace('#/motos'); return; }
+  const n = nouvelle ? 0 : S.toutes().filter(e => (e.moto || M[0].id) === m.id).length;
+  const champ = (nom, label, aide = '', attrs = '') => `<label><span>${label}${aide ? ` <span class="facultatif">${aide}</span>` : ''}</span><input name="${nom}" value="${h(m[nom] ?? '')}" ${attrs}></label>`;
+  app.innerHTML = `${entete(nouvelle ? 'Nouvelle moto' : m.nom)}
+    <form class="formulaire" autocomplete="off">
+      ${champ('nom', 'Nom', '', 'required maxlength="40" placeholder="ex. La MT, Ma Ducati"')}
+      ${champ('modele', 'Marque et modèle', '(pour le carnet d\'un acheteur)', 'maxlength="60" placeholder="ex. Yamaha MT-07"')}
+      ${champ('annee', 'Année', '', 'inputmode="numeric" maxlength="4" placeholder="ex. 2019"')}
+      ${champ('immat', 'Immatriculation', '(facultatif)', 'maxlength="20" autocapitalize="characters" placeholder="AB-123-CD"')}
+      ${champ('vin', 'Numéro de série (VIN)', '(facultatif)', 'maxlength="20" autocapitalize="characters" spellcheck="false"')}
+      <button class="principal" type="submit">${nouvelle ? 'Ajouter la moto' : 'Enregistrer'}</button>
+      ${!nouvelle && M.length > 1 ? (n ? `<p class="aide">Pour supprimer cette moto, supprime d'abord ses ${n} lignes de l'historique.</p>` : '<button class="secondaire" type="button" data-action="suppr-moto">Supprimer cette moto</button>') : ''}
+    </form>
+    ${ligneSync()}`;
+  const f = $('form');
+  if (nouvelle) setTimeout(() => f.nom.focus(), 50);
+  f.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const val = k => f[k].value.trim();
+    const moto = { id: nouvelle ? nouvelId(val('nom'), M) : m.id, nom: val('nom') || 'Ma moto' };
+    for (const k of ['modele', 'annee', 'immat', 'vin']) moto[k] = val(k);
+    S.faire({ op: 'moto', moto });
+    if (nouvelle) { S.setMoto(moto.id); toast(`${moto.nom} ajoutée`); location.replace('#/'); }
+    else { toast('Moto enregistrée'); history.back(); }
+  });
+  app.querySelector('[data-action=suppr-moto]')?.addEventListener('click', () => {
+    if (!confirm(`Supprimer la moto « ${m.nom} » ?`)) return;
+    S.faire({ op: 'moto-suppr', id: m.id }); toast('Moto supprimée'); location.replace('#/motos');
+  });
+}
+
+/* ---------- carnet pour un acheteur ---------- */
+
+const optionsFiche = { pleins: true, prix: false, notes: true };
+function fiche() {
+  const m = S.moto(), E = S.entrees(), o = optionsFiche;
+  const tri = [...E].sort((a, b) => b.date.localeCompare(a.date)), entretiens = tri.filter(e => e.type !== 'plein');
+  const dateLongue = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const dateCourte = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR');
+  const compteur = dernierKm(E), debut = tri.at(-1)?.date;
+  const operation = e => (TYPES[e.type].libre ? `${CATEGORIES[e.type]} : ${libelle(e)}` : TYPES[e.type].long);
+  const note = e => (TYPES[e.type].libre ? '' : e.note);
+  const bc = bilanCarburant(E);
+  const dernieres = [...ENTRETIENS, ...LIBRES.filter(t => t !== 'autre')].map(t => [t, tri.find(e => e.type === t)]).filter(([, d]) => d); // ici, un nettoyage ne compte pas comme graissage
+  const ligne = e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td>${h(operation(e))}${o.notes && note(e) ? `<br><small>${h(note(e))}</small>` : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`;
+  const ident = [m.modele || m.nom, m.annee].filter(Boolean).join(' · ');
+  app.innerHTML = `${entete('Carnet pour un acheteur')}
+    <div class="options-fiche">
+      <label><input type="checkbox" data-option="pleins"${o.pleins ? ' checked' : ''}> Pleins et consommation</label>
+      <label><input type="checkbox" data-option="prix"${o.prix ? ' checked' : ''}> Prix payés</label>
+      <label><input type="checkbox" data-option="notes"${o.notes ? ' checked' : ''}> Notes</label>
+    </div>
+    <button class="principal" data-action="imprimer">Enregistrer en PDF</button>
+    <p class="aide">Dans la fenêtre qui s'ouvre, choisis « Enregistrer au format PDF » comme imprimante, puis partage le fichier à l'acheteur.${!m.modele ? ` Ajoute le modèle et l'immatriculation dans <a href="#/moto/${encodeURIComponent(m.id)}">le profil de la moto</a>.` : ''}</p>
+    <article class="feuille">
+      <h1>Carnet d'entretien</h1>
+      <p class="sous-titre">${h(ident)}</p>
+      <dl class="identite">
+        ${m.immat ? `<dt>Immatriculation</dt><dd>${h(m.immat)}</dd>` : ''}
+        ${m.vin ? `<dt>N° de série</dt><dd>${h(m.vin)}</dd>` : ''}
+        ${compteur != null ? `<dt>Kilométrage</dt><dd>${h(nb(compteur))} km (dernier relevé)</dd>` : ''}
+        ${debut ? `<dt>Suivi depuis</dt><dd>${h(dateLongue(debut))}</dd>` : ''}
+      </dl>
+      ${dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${dernieres.map(([t, d]) => `<li><strong>${h(TYPES[t].long)}</strong> : ${h(dateLongue(d.date))}${d.km != null ? ` à ${h(nb(d.km))} km` : ''}</li>`).join('')}</ul>` : ''}
+      <h2>Entretiens (${entretiens.length})</h2>
+      ${entretiens.length ? `<table><thead><tr><th>Date</th><th class="nombre">Km</th><th>Opération</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${entretiens.map(ligne).join('')}</tbody></table>` : '<p>Aucun entretien noté.</p>'}
+      ${o.pleins && bc.pleins ? `<h2>Carburant</h2>
+        <p>${bc.pleins} plein${bc.pleins > 1 ? 's' : ''}${bc.km ? ` sur ${h(nb(bc.km))} km suivis` : ''}${bc.conso ? ` · consommation moyenne ${bc.estime ? '≈ ' : ''}${h(fixe(bc.conso, 1))} L/100 km` : ''}${o.prix && bc.cout100 ? ` · ${h(euros(bc.cout100))} aux 100 km` : ''}.</p>
+        <table><thead><tr><th>Date</th><th class="nombre">Km</th><th class="nombre">Litres</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${tri.filter(e => e.type === 'plein').map(e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td class="nombre">${e.litres != null ? h(nb(e.litres, 2)) : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`).join('')}</tbody></table>` : ''}
+      <p class="pied">Édité le ${h(dateLongue(aujourdhui()))}, d'après le carnet tenu par le propriétaire.</p>
+    </article>`;
+  for (const c of app.querySelectorAll('[data-option]')) c.addEventListener('change', () => { o[c.dataset.option] = c.checked; const y = scrollY; fiche(); window.scrollTo(0, y); });
+}
+
 /* ---------- actions communes ---------- */
 
 app.addEventListener('click', ev => {
@@ -276,27 +389,29 @@ app.addEventListener('click', ev => {
   if (!b) return;
   if (b.dataset.action === 'sync') S.synchroniser();
   else if (b.dataset.filtre) { filtre = b.dataset.filtre; historique(); }
+  else if (b.dataset.moto) { S.setMoto(b.dataset.moto); toast(`${S.moto().nom} affichée`); location.hash = '#/'; }
+  else if (b.dataset.action === 'imprimer') { document.title = `Carnet d'entretien ${S.moto().modele || S.moto().nom}`; window.print(); document.title = 'Carnet moto'; }
   else if (b.dataset.par) { par = b.dataset.par; bilan(); }
   else if (b.dataset.suppr && confirm('Supprimer cette ligne du carnet ?')) { S.faire({ op: 'suppr', cle: b.dataset.suppr }); toast('Ligne supprimée'); }
-  else if (b.dataset.action === 'importer' && lu?.entrees.length) { S.faire({ op: 'import', entrees: lu.entrees }); toast(`${lu.entrees.length} lignes ajoutées`); lu = null; location.hash = '#/historique'; }
+  else if (b.dataset.action === 'importer' && lu?.entrees.length) { const m = motoPourEcrire(S.moto().id, S.motos()); S.faire({ op: 'import', entrees: lu.entrees.map(e => (m ? { ...e, moto: m } : e)) }); toast(`${lu.entrees.length} lignes ajoutées`); lu = null; location.hash = '#/historique'; }
   else if (b.dataset.action === 'exporter') {
-    const url = URL.createObjectURL(new Blob(['\uFEFF' + ecrireCarnet(S.entrees())], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + ecrireCarnet(S.toutes())], { type: 'text/csv;charset=utf-8' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `carnet-moto-${aujourdhui()}.csv` });
     a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 });
 
-const ECRANS = { '': accueil, historique, bilan, reglages, importer };
+const ECRANS = { '': accueil, historique, bilan, reglages, importer, motos, fiche };
 let ecran = '';
 function route() {
   const [nom, arg] = location.hash.replace(/^#\/?/, '').split('/');
-  ecran = nom === 'noter' || nom === 'modifier' ? nom : nom in ECRANS ? nom : '';
-  if (ecran === 'noter') noter(arg); else if (ecran === 'modifier') modifier(arg); else ECRANS[ecran]();
+  ecran = ['noter', 'modifier', 'moto'].includes(nom) ? nom : nom in ECRANS ? nom : '';
+  if (ecran === 'noter') noter(arg); else if (ecran === 'modifier') modifier(arg); else if (ecran === 'moto') profilMoto(arg); else ECRANS[ecran]();
   window.scrollTo(0, 0);
 }
 // Après un envoi ou une relecture : on redessine les écrans de lecture (pas un formulaire en cours de saisie).
 S.surChangement(() => {
-  if (ecran === '' || ecran === 'historique' || ecran === 'bilan') { const y = scrollY; ECRANS[ecran](); window.scrollTo(0, y); }
+  if (['', 'historique', 'bilan', 'motos', 'fiche'].includes(ecran)) { const y = scrollY; ECRANS[ecran](); window.scrollTo(0, y); }
   else { const s = document.querySelector('.sync'); if (s) s.outerHTML = ligneSync(); }
 });
 addEventListener('hashchange', route);
@@ -307,5 +422,5 @@ S.synchroniser();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   let recharge = false; const avait = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recharge && avait) { recharge = true; if (ecran !== 'noter' && ecran !== 'modifier') location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recharge && avait) { recharge = true; if (!['noter', 'modifier', 'moto'].includes(ecran)) location.reload(); } });
 }

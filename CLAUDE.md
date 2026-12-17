@@ -1,22 +1,23 @@
 # Carnet moto — notes pour Claude
 
-App perso (en français, pensée pour Android) : entretien de la moto (graissage, nettoyage + graissage, pression des pneus) et pleins (litres, prix, km) avec bilans par mois et par année. Même architecture que `recettes-app`.
+App perso (en français, pensée pour Android) : entretien de la moto (graissage, nettoyage + graissage, pression des pneus, avec rappels ; autres entretiens par catégorie) et pleins (litres, prix, km) avec bilans par mois et par année ; plusieurs motos ; carnet d'entretien à donner à un acheteur (PDF). Même architecture que `recettes-app`.
 
 ## Dépôts (compte GitHub `marynedey`)
 - `carnet-moto` (ce dépôt, public pour GitHub Pages) : le code seulement, aucune donnée perso, aucun secret.
-- `carnet-moto-donnees` (privé) : le fichier `carnet.csv`.
+- `carnet-moto-donnees` (privé) : `carnet.csv` (toutes les lignes ; colonne `moto` en plus dès qu'il y a plusieurs motos, vide = la première) et `motos.json` (profils : id, nom, modele, annee, immat, vin ; absent = une seule moto « Ma moto »).
 
 ## Architecture
 - PWA statique, JavaScript vanilla (modules ES), **pas de build**, pas de dépendance à l'exécution.
 - L'app lit et écrit `carnet.csv` via l'API REST GitHub (contents GET/PUT), avec un jeton fine-grained limité au dépôt de données (Contents : read/write), saisi dans les réglages et gardé dans le `localStorage` du téléphone.
-- Hors ligne : copie du fichier (`cm.carnet`) + opérations en attente (`cm.attente` : `ajout`, `suppr`, `import`) ; à l'envoi on relit le fichier, on rejoue les opérations, on écrit avec le sha (sur 409/422 : on relit et on rejoue).
+- Hors ligne : copie des fichiers (`cm.carnet`, `cm.motos`) + opérations en attente (`cm.attente` : `ajout`, `suppr`, `modif`, `import` ; `cm.attente.motos` : `moto`, `moto-suppr`) ; à l'envoi on relit chaque fichier, on rejoue ses opérations, on écrit avec le sha (sur 409/422 : on relit et on rejoue). Moto affichée : `cm.moto`.
+- Types de ligne : `graissage`, `nettoyage`, `pression` (rappels, `ENTRETIENS`), `plein`, et les autres entretiens dont le type est la catégorie (`LIBRES` : chaine, pneus, freins, moteur, suspension, electricite, revision, autre ; la note dit ce qui a été fait). Une ligne d'un type inconnu est gardée à l'écriture mais pas affichée (une ancienne version de l'app ne doit pas effacer les lignes d'une plus récente).
 
 | Fichier | Rôle |
 |---|---|
-| `js/carnet.js` | logique sans navigateur, testée avec `node --test` : CSV (`;`, virgule décimale), nombres et dates à la française, état d'un entretien (le nettoyage compte comme graissage), bilan carburant (consommation de plein à plein ; litres manquants estimés d'après le prix et le prix moyen du litre du carnet, affichés « ≈ »), import d'un historique venu d'ailleurs |
+| `js/carnet.js` | logique sans navigateur, testée avec `node --test` : CSV (`;`, virgule décimale), nombres et dates à la française, état d'un entretien (le nettoyage compte comme graissage), échéance des entretiens (« Dans 4 jours ou 350 km », « En retard de… »), profils de moto, bilan carburant (consommation de plein à plein ; litres manquants estimés d'après le prix et le prix moyen du litre du carnet, affichés « ≈ »), import d'un historique venu d'ailleurs |
 | `js/stockage.js` | copie locale, opérations en attente, synchronisation, réglages (`cm.config`, `cm.reglages`) |
 | `js/github.js` | appels API GitHub (repris de `recettes-app`) |
-| `js/app.js` | routeur par ancre et écrans : `#/`, `#/noter/<type>` (dont `autre` : garage, réparation… la note dit quoi, prix facultatif, pas de rappel), `#/modifier/<clé>` (toucher une ligne de l'historique ; op `modif`), `#/historique`, `#/bilan`, `#/reglages`, `#/importer` |
+| `js/app.js` | routeur par ancre et écrans : `#/`, `#/noter/<type>` (dont `autre` : choix de la catégorie, la note dit quoi, prix facultatif, pas de rappel), `#/modifier/<clé>` (toucher une ligne de l'historique ; op `modif`), `#/motos`, `#/moto/<id>` (profil, `nouvelle`), `#/fiche` (carnet pour un acheteur : feuille blanche, `window.print()` → PDF), `#/historique` (filtres = catégories présentes), `#/bilan`, `#/reglages`, `#/importer` |
 | `manifest.webmanifest` | raccourcis (appui long sur l'icône, glissables sur l'écran d'accueil) vers `#/noter/plein`, `graissage`, `nettoyage`, `pression` |
 | `sw.js` | cache de l'app. Compléter `FICHIERS` quand on ajoute un fichier. |
 | `outils/icones.py` | fabrique les icônes (tailles, zone sûre, coins arrondis) à partir des dessins de `icons/source/` (faits par une IA d'images, fond `#121212`) |
