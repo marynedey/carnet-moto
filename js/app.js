@@ -9,11 +9,12 @@
 //   #/motos         mes motos : choisir celle qu'on regarde, en ajouter une
 //   #/moto/<id>     profil d'une moto (nom, modèle, année, immatriculation, n° de série) ; #/moto/nouvelle
 //   #/fiche         carnet d'entretien de la moto pour un acheteur (à enregistrer en PDF)
-import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, dernierKm, bilanCarburant, bilansPar, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
+import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, dernierKm, bilanCarburant, bilansPar, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
 import * as S from './stockage.js';
+import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.4.3'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.5.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -62,15 +63,20 @@ function ligneSync() {
 
 /* ---------- accueil ---------- */
 
+// Étiquette d'état d'un rappel (texte + forme, pas seulement la couleur).
+const ETATS = { retard: 'À faire', bientot: 'Bientôt', ok: 'À jour' };
+const pastille = st => `<span class="pastille ${st}">${ETATS[st]}</span>`;
+
 function accueil() {
-  const E = S.entrees(), R = S.reglages(), jour = aujourdhui(), compteur = dernierKm(E);
-  // La chaîne : une seule ligne, avec l'échéance du graissage et celle du nettoyage.
+  const E = S.entrees(), R = S.reglages(), jour = aujourdhui(), compteur = dernierKm(E), m = S.moto();
+  const releves = relevesKm(E), dernierReleve = releves[releves.length - 1];
+  // Les rappels : la chaîne (graissage et nettoyage sur une ligne), la pression, le plein.
   const chaine = () => {
     const g = etat(E, 'graissage', R, jour), n = etat(E, 'nettoyage', R, jour), part = Math.max(g.part, n.part);
     const minus = st => echeance(st).replace(/^./, c => c.toLowerCase());
-    const aFaire = g.aFaire || n.aFaire;
-    return `<a class="ligne${aFaire ? ' a-faire' : ''}" href="#/noter/graissage">
-      <span class="texte"><span class="nom">Chaîne${aFaire ? ` <span class="etiquette">${g.aFaire && n.aFaire ? 'À faire' : g.aFaire ? 'Graissage à faire' : 'Nettoyage à faire'}</span>` : ''}</span>
+    const st = [statut(g), statut(n)].includes('retard') ? 'retard' : [statut(g), statut(n)].includes('bientot') ? 'bientot' : 'ok';
+    return `<a class="ligne ${st}" href="#/noter/graissage">
+      <span class="texte"><span class="nom">Chaîne ${pastille(st)}</span>
         <span class="detail">Graissage : ${h(minus(g))}</span><span class="detail">Nettoyage : ${h(minus(n))}</span></span>
       <span class="plus" aria-label="Noter : Chaîne">${ICONES.plus}</span>
       <span class="barre"><i style="width:${Math.max(4, Math.round(part * 100))}%"></i></span>
@@ -83,29 +89,57 @@ function accueil() {
     const detail = type === 'plein'
       ? (!d ? 'Jamais noté' : st.kmRestants != null ? (st.kmRestants > 0 ? `Dans ≈ ${nb(st.kmRestants)} km` : 'Bientôt') : `Dernier le ${jourCourt(d.date)}`)
       : echeance(st);
-    const rouge = st.aFaire || !d;
-    const titreBarre = type === 'plein' ? (st.habituel ? `${nb(st.kmDepuis)} km sur ${nb(st.habituel)} km habituels` : 'Autonomie : après 2 pleins avec les km') : d ? `Fait ${ilya(st.jours).toLowerCase()}${d.km != null ? ' à ' + nb(d.km) + ' km' : ''}` : 'Jamais noté';
-    return `<a class="ligne${rouge ? ' a-faire' : ''}" href="#/noter/${type}">
-      <span class="texte"><span class="nom">${h(t.long)}${st.aFaire ? ' <span class="etiquette">À faire</span>' : ''}</span><span class="detail">${h(detail)}</span></span>
+    const etiquette = type === 'plein' ? '' : pastille(statut(st));
+    return `<a class="ligne ${type === 'plein' ? 'ok' : statut(st)}" href="#/noter/${type}">
+      <span class="texte"><span class="nom">${h(t.long)} ${etiquette}</span><span class="detail">${h(detail)}</span></span>
       <span class="plus" aria-label="Noter : ${h(t.long)}">${ICONES.plus}</span>
-      <span class="barre" title="${h(titreBarre)}"><i style="width:${Math.max(4, Math.round(st.part * 100))}%"></i></span>
+      <span class="barre"><i style="width:${Math.max(4, Math.round(st.part * 100))}%"></i></span>
     </a>`;
   };
-  const mois = jour.slice(0, 7), annee = jour.slice(0, 4);
+  const mois = jour.slice(0, 7), annee = jour.slice(0, 4), A = chiffresAnnee(E, annee);
   const bilan = (nom, b) => `<div class="periode"><span class="nom">${h(nom)}</span><span class="detail">${b.pleins ? [euros(b.prix, 0), (b.estime ? '≈ ' : '') + nb(b.litres, 1) + ' L', b.conso ? (b.estime ? '≈ ' : '') + fixe(b.conso, 1) + ' L/100' : null].filter(Boolean).join(' · ') : 'Aucun plein'}</span></div>`;
+  const tuile = (valeur, nom) => `<div class="tuile"><strong>${valeur}</strong><span>${nom}</span></div>`;
+  const recents = [...E].map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).slice(0, 5).map(([e]) => e);
+  const infos = [['Modèle', [m.modele, m.annee].filter(Boolean).join(' · ')], ['Immatriculation', m.immat], ['Compteur', compteur != null ? `${nb(compteur)} km` : ''], ['Relevé le', dernierReleve ? jourCourt(dernierReleve.date) : '']].filter(([, v]) => v);
   app.innerHTML = `
-    <header class="entete"><a class="choix-moto" href="#/motos" aria-label="Changer de moto"><h1>${h(S.moto().nom)}</h1>${ICONES.bas}</a><a class="bouton-icone" href="#/reglages" aria-label="Réglages">${ICONES.reglages}</a></header>
-    ${compteur != null ? `<p class="compteur">Compteur : <strong>${nb(compteur)} km</strong></p>` : ''}
-    <section class="lignes">${['chaine', 'pression', 'plein'].map(ligne).join('')}</section>
-    <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien : pneus, freins, vidange…</a>
-    <section class="bloc">
-      <h2>Carburant</h2>
-      ${bilan(moisNom(mois), bilanCarburant(E, d => d.startsWith(mois)))}
-      ${bilan(annee, bilanCarburant(E, d => d.startsWith(annee)))}
-    </section>
-    <nav class="liens"><a href="#/historique">Historique</a><a href="#/bilan">Bilan</a></nav>
+    <header class="entete"><a class="choix-moto" href="#/motos" aria-label="Changer de moto"><h1>${h(m.nom)}</h1>${ICONES.bas}</a><a class="bouton-icone" href="#/reglages" aria-label="Réglages">${ICONES.reglages}</a></header>
+    <div class="tableau">
+      <a class="carte moto-carte" href="#/moto/${encodeURIComponent(m.id)}" aria-label="Profil de la moto">
+        <img src="${h(S.photo(m.id) ?? 'icons/moto-defaut.jpg')}" alt="" class="${S.photo(m.id) ? 'photo' : 'dessin'}">
+        <dl>${infos.map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>
+        ${!m.modele && !S.photo(m.id) ? '<span class="detail">Ajoute ta photo et le modèle →</span>' : ''}
+      </a>
+      <div class="tuiles" aria-label="En ${annee}">
+        ${tuile(nb(A.km), `km en ${annee}`)}
+        ${tuile(A.entretiens, `entretien${A.entretiens > 1 ? 's' : ''}`)}
+        ${tuile(A.garage, `passage${A.garage > 1 ? 's' : ''} au garage`)}
+        ${tuile(euros(A.carburant, 0), 'de carburant')}
+      </div>
+      <section class="carte rappels"><h2>Prochains entretiens</h2>
+        <div class="lignes">${['chaine', 'pression', 'plein'].map(ligne).join('')}</div>
+        <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien : pneus, freins, vidange…</a>
+      </section>
+      <section class="carte km-carte"><h2>Kilométrage</h2>
+        <p class="detail">${h(resumeKm(E))}</p>
+        <div class="courbe-boite"></div>
+        ${tableReleves(E)}
+      </section>
+      <section class="carte activite"><h2>Activité récente</h2>
+        ${recents.length ? `<ol class="fil">${recents.map(e => `<li><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}${e.garage ? ' <span class="tampon">Garage</span>' : ''}</span><span class="detail">${h([TYPES[e.type].libre ? CATEGORIES[e.type] : null, km(e.km), e.prix != null ? euros(e.prix) : null].filter(Boolean).join(' · '))}</span></span></li>`).join('')}</ol>` : '<p class="vide">Rien de noté pour l\'instant.</p>'}
+        <a class="lien-carte" href="#/historique">Tout l'historique →</a>
+      </section>
+      <section class="carte carburant"><h2>Carburant</h2>
+        ${bilan(moisNom(mois), bilanCarburant(E, d => d.startsWith(mois)))}
+        ${bilan(annee, bilanCarburant(E, d => d.startsWith(annee)))}
+        <a class="lien-carte" href="#/bilan">Le bilan →</a>
+      </section>
+    </div>
     ${ligneSync()}`;
+  courbeKm($('.courbe-boite'), E);
 }
+// La courbe se redessine à la largeur de sa carte.
+let largeur = innerWidth;
+addEventListener('resize', () => { if (ecran === '' && innerWidth !== largeur) { largeur = innerWidth; const b = $('.courbe-boite'); if (b) courbeKm(b, S.entrees()); } });
 
 /* ---------- saisie et modification ---------- */
 
@@ -340,6 +374,7 @@ function profilMoto(arg) {
   const champ = (nom, label, aide = '', attrs = '') => `<label><span>${label}${aide ? ` <span class="facultatif">${aide}</span>` : ''}</span><input name="${nom}" value="${h(m[nom] ?? '')}" ${attrs}></label>`;
   app.innerHTML = `${entete(nouvelle ? 'Nouvelle moto' : m.nom, '#/motos')}
     <form class="formulaire" autocomplete="off">
+      ${nouvelle ? '' : `<div class="photo-moto"><img src="${h(S.photo(m.id) ?? 'icons/moto-defaut.jpg')}" alt=""><label class="secondaire">${S.photo(m.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" accept="image/*" name="photo" hidden></label></div>`}
       ${champ('nom', 'Nom', '', 'required maxlength="40" placeholder="ex. La MT, Ma Ducati"')}
       ${champ('modele', 'Marque et modèle', '(pour le carnet d\'un acheteur)', 'maxlength="60" placeholder="ex. Yamaha MT-07"')}
       ${champ('annee', 'Année', '', 'inputmode="numeric" maxlength="4" placeholder="ex. 2019"')}
@@ -351,6 +386,16 @@ function profilMoto(arg) {
     ${ligneSync()}`;
   const f = $('form');
   if (nouvelle) setTimeout(() => f.nom.focus(), 50);
+  f.photo?.addEventListener('change', async () => {
+    const fichier = f.photo.files[0];
+    if (!fichier) return;
+    try {
+      const src = await reduire(fichier);
+      f.querySelector('.photo-moto img').src = src;
+      toast('Photo enregistrée');
+      if (!(await S.envoyerPhoto(m.id, src)) && S.configure()) toast('Photo gardée sur ce téléphone');
+    } catch (err) { toast('Photo non envoyée : ' + err.message); }
+  });
   f.addEventListener('submit', ev => {
     ev.preventDefault();
     const val = k => f[k].value.trim();
@@ -365,6 +410,15 @@ function profilMoto(arg) {
     if (!confirm(`Supprimer la moto « ${m.nom} » ?`)) return;
     S.faire({ op: 'moto-suppr', id: m.id }); toast('Moto supprimée'); retour('#/motos');
   });
+}
+
+/** Une photo choisie, réduite à 1000 px de côté au plus, en JPEG (adresse data:). */
+async function reduire(fichier) {
+  const img = await createImageBitmap(fichier);
+  const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82);
 }
 
 /* ---------- carnet pour un acheteur ---------- */
@@ -392,6 +446,7 @@ function fiche() {
     <button class="principal" data-action="imprimer">Enregistrer en PDF</button>
     <p class="aide">Dans la fenêtre qui s'ouvre, choisis « Enregistrer au format PDF » comme imprimante, puis partage le fichier à l'acheteur.${!m.modele ? ` Ajoute le modèle et l'immatriculation dans <a href="#/moto/${encodeURIComponent(m.id)}">le profil de la moto</a>.` : ''}</p>
     <article class="feuille">
+      ${S.photo(m.id) ? `<img class="photo-fiche" src="${h(S.photo(m.id))}" alt="">` : ''}
       <h1>Carnet d'entretien</h1>
       <p class="sous-titre">${h(ident)}</p>
       <dl class="identite">

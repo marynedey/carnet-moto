@@ -161,3 +161,57 @@ textarea { font-size: 15px; font-family: ui-monospace, monospace; }
 .tampon { display: inline-block; margin-left: 6px; padding: 0 7px; border: 1.5px solid currentColor; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; vertical-align: 1px; white-space: nowrap; }
 .feuille .tampon { font-size: 10px; }
 .formulaire label.case + label.case { margin-top: -12px; }
+
+/* tableau de bord (accueil) : cartes empilées sur téléphone, en deux colonnes sur grand écran */
+.tableau { display: grid; gap: 12px; }
+.carte { display: grid; gap: 10px; align-content: start; padding: 14px; background: var(--carte); border-radius: var(--rayon); color: inherit; text-decoration: none; min-width: 0; }
+.carte h2 { margin: 0; }
+.carte .lignes .ligne { background: var(--fond); }
+.moto-carte { grid-template-columns: 42% 1fr; align-items: center; gap: 12px; }
+.moto-carte img { width: 100%; aspect-ratio: 4 / 3; border-radius: 10px; background: var(--fond); }
+.moto-carte img.photo { object-fit: cover; }
+.moto-carte img.dessin { object-fit: contain; }
+.moto-carte dl { display: grid; gap: 1px; margin: 0; font-size: 14px; }
+.moto-carte dt { color: var(--doux); font-size: 12px; }
+.moto-carte dd { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
+.moto-carte > .detail { grid-column: 1 / -1; color: var(--rouge-texte); }
+.tuiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.tuile { display: grid; gap: 2px; padding: 12px 14px; background: var(--carte); border-radius: var(--rayon); }
+.tuile strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.tuile span { color: var(--doux); font-size: 14px; }
+.pastille { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; vertical-align: 2px; white-space: nowrap; }
+.pastille.retard { background: var(--rouge); color: #fff; }
+.pastille.bientot { border: 1.5px solid var(--encre); color: var(--encre); }
+.pastille.ok { color: var(--doux); border: 1px solid var(--trait); }
+.ligne.retard .barre i { background: var(--rouge); }
+.lien-carte { color: var(--rouge-texte); font-weight: 600; text-decoration: none; min-height: 32px; display: flex; align-items: center; }
+.fil { list-style: none; margin: 0; padding: 0; }
+.fil li { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--trait); }
+.fil li:last-child { border-bottom: 0; }
+.fil .jour { width: 54px; flex: none; color: var(--doux); font-size: 14px; }
+/* courbe du kilométrage */
+.courbe-boite { position: relative; min-height: 120px; }
+.courbe { display: block; width: 100%; height: auto; stroke: none; touch-action: pan-y; }
+.courbe .grille { stroke: var(--trait); stroke-width: 1; }
+.courbe .axe { fill: var(--doux); font-size: 11px; font-variant-numeric: tabular-nums; }
+.courbe .aire { fill: var(--rouge); fill-opacity: .1; }
+.courbe .trait { fill: none; stroke: var(--rouge); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.courbe .projection { stroke: var(--doux); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.courbe .point { fill: var(--rouge); stroke: var(--carte); stroke-width: 2; }
+.courbe .repere line { stroke: var(--doux); stroke-width: 1; }
+.bulle { position: absolute; transform: translate(-50%, calc(-100% - 12px)); display: grid; padding: 6px 10px; border-radius: 8px; background: var(--encre); color: var(--fond); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.releves summary { color: var(--doux); font-size: 14px; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.releves table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.releves td, .releves th { padding: 4px 0; border-bottom: 1px solid var(--trait); text-align: left; }
+.releves th { color: var(--doux); font-weight: 600; }
+.releves .nombre { text-align: right; }
+/* photo dans le profil et dans le carnet pour un acheteur */
+.photo-moto { display: grid; gap: 8px; }
+.photo-moto img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--rayon); background: var(--carte); }
+.photo-moto label.secondaire { display: flex; align-items: center; justify-content: center; color: var(--encre); }
+.feuille .photo-fiche { float: right; width: 38%; max-width: 220px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; margin: 0 0 8px 12px; }
+@media (min-width: 900px) {
+  main:has(.tableau) { max-width: 1040px; }
+  .tableau { grid-template-columns: 1fr 1fr; align-items: start; }
+  .tableau .km-carte { grid-row: span 2; }
+}

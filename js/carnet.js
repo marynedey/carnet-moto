@@ -276,3 +276,40 @@ export function lireHistorique(texte) {
   }
   return { entrees, ignorees, colonnes: Object.keys(idx).filter(k => idx[k] != null) };
 }
+
+/* ---------- tableau de bord ---------- */
+
+/** Les relevés du compteur : un par jour (le plus haut), dans l'ordre, sans retour en arrière. */
+export function relevesKm(entrees) {
+  const parJour = new Map();
+  for (const e of entrees) if (e.km != null && e.km > (parJour.get(e.date) ?? -1)) parJour.set(e.date, e.km);
+  const out = [];
+  for (const [date, km] of [...parJour].sort((a, b) => a[0].localeCompare(b[0]))) if (!out.length || km >= out[out.length - 1].km) out.push({ date, km });
+  return out;
+}
+
+/** Km par jour en moyenne sur les `fenetre` derniers jours de relevés (tout l'historique s'il y en a trop peu). */
+export function kmParJour(releves, fenetre = 90) {
+  if (releves.length < 2) return null;
+  const fin = releves[releves.length - 1];
+  let debut = releves.find(r => joursEntre(r.date, fin.date) <= fenetre);
+  if (debut === fin) debut = releves[releves.length - 2];
+  const j = joursEntre(debut.date, fin.date);
+  return j > 0 ? (fin.km - debut.km) / j : null;
+}
+
+/** Chiffres d'une année : km parcourus, entretiens, passages au garage (jours), dépensé en carburant. */
+export function chiffresAnnee(entrees, annee) {
+  const R = relevesKm(entrees), dans = R.filter(r => r.date.startsWith(annee));
+  const avant = R.filter(r => r.date < annee).pop() ?? dans[0];
+  const lignes = entrees.filter(e => e.date.startsWith(annee) && TYPES[e.type]);
+  return {
+    km: dans.length && avant ? dans[dans.length - 1].km - avant.km : 0,
+    entretiens: lignes.filter(e => e.type !== 'plein').length,
+    garage: new Set(lignes.filter(e => e.garage).map(e => e.date)).size,
+    carburant: lignes.filter(e => e.type === 'plein').reduce((s, e) => s + (e.prix ?? 0), 0),
+  };
+}
+
+/** État d'un rappel pour son étiquette : « retard » (à faire), « bientot » (75 % de l'intervalle), « ok ». */
+export const statut = st => (!st.derniere || st.aFaire ? 'retard' : st.part >= 0.75 ? 'bientot' : 'ok');

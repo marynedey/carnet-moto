@@ -77,6 +77,33 @@ async function envoyer(gh, f) {
   }
 }
 
+/* Photos des motos : dans le dépôt (photos/<id>.jpg, nommée dans motos.json avec photoMaj), et en copie
+   sur le téléphone (cm.photo.<id> : adresse data:, et la photoMaj de cette copie). */
+export const photo = id => lire(`cm.photo.${id}`, null)?.src ?? null;
+
+/** Enregistre la photo d'une moto (JPEG en data:) sur le téléphone, puis dans le dépôt. */
+export async function envoyerPhoto(id, src) {
+  const maj = Date.now();
+  ecrire(`cm.photo.${id}`, { src, maj });
+  ecoute();
+  if (!configure()) return false;
+  const gh = new GitHub(config()), chemin = `photos/${id}.jpg`;
+  const octets = Uint8Array.from(atob(src.split(',')[1]), c => c.charCodeAt(0));
+  const avant = await gh.getBase64(chemin);
+  await gh.putFile(chemin, octets, `Photo : ${motos().find(m => m.id === id)?.nom ?? id}`, avant?.sha);
+  faire({ op: 'moto', moto: { id, photo: chemin, photoMaj: maj } });
+  return true;
+}
+
+/** Télécharge les photos des motos qui ont changé ailleurs (autre téléphone). */
+async function recupererPhotos(gh) {
+  for (const m of motos()) {
+    if (!m.photo || lire(`cm.photo.${m.id}`, null)?.maj === m.photoMaj) continue;
+    const f = await gh.getBase64(m.photo);
+    if (f?.b64) { ecrire(`cm.photo.${m.id}`, { src: 'data:image/jpeg;base64,' + f.b64, maj: m.photoMaj }); ecoute(); }
+  }
+}
+
 let promesse = null;
 /** Envoie ce qui attend et relit les fichiers du dépôt. */
 export function synchroniser() {
@@ -87,6 +114,7 @@ export function synchroniser() {
     const gh = new GitHub(config());
     try {
       for (const f of FICHIERS) await envoyer(gh, f);
+      await recupererPhotos(gh).catch(() => {}); // une photo qui manque n'empêche pas le reste
       etatSync.derniere = Date.now(); ecrire('cm.derniereSync', etatSync.derniere);
       return true;
     } catch (e) {

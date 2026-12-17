@@ -119,7 +119,8 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
 
     // Accueil complet.
     await page.goto(base + '#/');
-    await page.getByText('Compteur :').waitFor();
+    await page.locator('.courbe').waitFor(); // tableau de bord : courbe du kilométrage
+    await page.getByText(`km en ${new Date().getFullYear()}`).waitFor();
     await photo('5-accueil');
 
     // Accueil : ce qu'il reste avant le prochain entretien.

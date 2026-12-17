@@ -86,6 +86,18 @@ export class GitHub {
     }
   }
 
+  /** Un fichier binaire (photo) : son contenu en base64 et son sha, ou null s'il n'existe pas. */
+  async getBase64(path) {
+    const branch = await this.ensureBranch();
+    try {
+      const f = await this.req(`/contents/${encodePath(path)}?ref=${encodeURIComponent(branch)}`);
+      return { b64: (f.content ?? '').replace(/\s/g, ''), sha: f.sha };
+    } catch (e) {
+      if (e.status === 404) return null;
+      throw e;
+    }
+  }
+
   async putFile(path, content, message, sha) {
     const branch = await this.ensureBranch();
     const body = { message, branch, content: toBase64(content) };

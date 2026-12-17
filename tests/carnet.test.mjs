@@ -180,3 +180,23 @@ test('fait par le garage : colonne « garage » seulement si elle sert', () => {
   const deux = ecrireCarnet([{ ...l[0], moto: 'cb' }]);
   assert.match(deux, /^date;type;km;litres;prix;note;garage;moto\n.*;oui;cb\n$/);
 });
+
+test('tableau de bord : relevés, km par jour, chiffres de l’année, statut', async () => {
+  const { relevesKm, kmParJour, chiffresAnnee, statut } = await import('../js/carnet.js');
+  const e = [
+    { date: '2025-12-20', type: 'plein', km: 18000, prix: 20, note: '' },
+    { date: '2026-05-07', type: 'moteur', km: null, note: 'Vidange', garage: true },
+    { date: '2026-05-07', type: 'freins', km: null, note: 'Purge', garage: true },
+    { date: '2026-05-20', type: 'plein', km: 18696, prix: 22.5, note: '' },
+    { date: '2026-06-06', type: 'plein', km: 19038, prix: 14.39, note: '' },
+    { date: '2026-06-06', type: 'graissage', km: 19030, note: '' },
+    { date: '2026-06-10', type: 'pression', km: 18000, note: 'faute de frappe' }, // retour en arrière : ignoré
+  ];
+  assert.deepEqual(relevesKm(e), [{ date: '2025-12-20', km: 18000 }, { date: '2026-05-20', km: 18696 }, { date: '2026-06-06', km: 19038 }]);
+  assert.equal(Math.round(kmParJour(relevesKm(e)) * 10) / 10, 20.1); // 342 km en 17 jours
+  assert.equal(kmParJour([{ date: '2026-01-01', km: 1 }]), null);
+  assert.deepEqual(chiffresAnnee(e, '2026'), { km: 1038, entretiens: 4, garage: 1, carburant: 36.89 });
+  assert.equal(statut({ derniere: null }), 'retard');
+  assert.equal(statut({ derniere: {}, aFaire: false, part: 0.8 }), 'bientot');
+  assert.equal(statut({ derniere: {}, aFaire: false, part: 0.2 }), 'ok');
+});
