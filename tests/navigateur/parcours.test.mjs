@@ -251,6 +251,7 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     // Date d'achat : enregistrée dans le profil ; dans l'historique, un repère puis les lignes des propriétaires précédents.
     const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     await page.goto(base + '#/moto/moto');
+    await page.locator('input[name=achat]').waitFor();
     await page.evaluate(() => { document.querySelector('input[name=achat]').removeAttribute('max'); });
     await page.fill('input[name=achat]', hier);
     await page.click('text=Enregistrer');

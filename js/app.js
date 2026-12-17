@@ -9,12 +9,12 @@
 //   #/motos         mes motos : choisir celle qu'on regarde, en ajouter une
 //   #/moto/<id>     profil d'une moto (nom, modèle, année, immatriculation, n° de série) ; #/moto/nouvelle
 //   #/fiche         carnet d'entretien de la moto pour un acheteur (à enregistrer en PDF)
-import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, avantAchat, adresseFacture, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
+import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, avantAchat, aMoi, adresseFacture, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
 import * as S from './stockage.js';
 import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.9.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.9.1'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -106,6 +106,8 @@ function faireRouler() {
 function accueil() {
   const E = S.entrees(), R = S.reglages(), jour = aujourdhui(), compteur = dernierKm(E), m = S.moto();
   const releves = relevesKm(E), dernierReleve = releves[releves.length - 1];
+  // La courbe du kilométrage ne montre que mes relevés (depuis l'achat) : ceux des propriétaires précédents l'écraseraient.
+  const EK = aMoi(E, m);
   // Les rappels : la chaîne (graissage et nettoyage sur une ligne), la pression, le plein. Toucher une ligne : la noter.
   const chaine = () => {
     const g = etat(E, 'graissage', R, jour), n = etat(E, 'nettoyage', R, jour), part = Math.max(g.part, n.part);
@@ -160,9 +162,9 @@ function accueil() {
       <div class="colonne">
         <div class="section-titre"><h2>Kilométrage</h2></div>
         <section class="carte km-carte" aria-label="Kilométrage">
-          ${resumeKm(E) ? `<p class="detail">${h(resumeKm(E))}</p>` : ''}
+          ${resumeKm(EK) ? `<p class="detail">${h(resumeKm(EK))}</p>` : ''}
           <div class="courbe-boite"></div>
-          ${tableReleves(E)}
+          ${tableReleves(EK)}
         </section>
         <div class="section-titre"><h2>Ce que coûte la moto en ${annee}</h2></div>
         <section class="carte couts" aria-label="Ce que coûte la moto en ${annee}">
@@ -173,12 +175,12 @@ function accueil() {
       </div>
     </div>
     ${ligneSync()}`;
-  courbeKm($('.courbe-boite'), E);
+  courbeKm($('.courbe-boite'), EK);
   faireRouler();
 }
 // La courbe se redessine à la largeur de sa carte.
 let largeur = innerWidth;
-addEventListener('resize', () => { if (ecran === '' && innerWidth !== largeur) { largeur = innerWidth; const b = $('.courbe-boite'); if (b) courbeKm(b, S.entrees()); } });
+addEventListener('resize', () => { if (ecran === '' && innerWidth !== largeur) { largeur = innerWidth; const b = $('.courbe-boite'); if (b) courbeKm(b, aMoi(S.entrees(), S.moto())); } });
 
 /* ---------- saisie et modification ---------- */
 
