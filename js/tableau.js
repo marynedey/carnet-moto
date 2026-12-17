@@ -23,7 +23,7 @@ export function resumeKm(entrees) {
   if (R.length < 2 || v == null) return '';
   const fin = R[R.length - 1], dans = jourNum(fin.date) + PROJECTION;
   const quand = dateNum(dans).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-  return `≈ ${nb(v)} km par jour ces derniers mois · ≈ ${nb(fin.km + v * PROJECTION)} km vers le ${quand}`;
+  return `Environ ${nb(v)} km par jour ces derniers mois, soit ≈ ${nb(fin.km + v * PROJECTION)} km vers le ${quand}`;
 }
 
 /** Dessine la courbe dans `boite` (vide si moins de deux relevés). */

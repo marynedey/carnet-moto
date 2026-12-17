@@ -120,7 +120,8 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     // Accueil complet.
     await page.goto(base + '#/');
     await page.locator('.courbe').waitFor(); // tableau de bord : courbe du kilométrage
-    await page.getByText(`km en ${new Date().getFullYear()}`).waitFor();
+    await page.locator('.annee', { hasText: `En ${new Date().getFullYear()}, ` }).waitFor(); // l'année en une phrase
+    await page.locator('.compteur-meca[aria-label^="Compteur : "]').waitFor(); // le compteur à rouleaux
     await photo('5-accueil');
 
     // Accueil : ce qu'il reste avant le prochain entretien.
@@ -225,11 +226,15 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     // Retours : toujours à l'écran d'où l'on vient (en touchant les liens de l'app, comme sur le téléphone).
     const titre = async t => page.getByRole('heading', { name: t, exact: true }).waitFor();
     const retour = () => page.click('header [aria-label="Retour"]');
+    const onglet = nom => page.click(`.onglets >> text=${nom}`);
     await page.goto(base + '#/'); await titre('Ma moto');
-    await page.click('[aria-label="Réglages"]'); await titre('Réglages');
+    await onglet('Réglages'); await titre('Réglages');
+    assert.equal(await page.locator('header [aria-label="Retour"]').count(), 0); // un onglet n'a pas de bouton Retour
     await page.click('text=Mes motos'); await titre('Mes motos');
+    assert.equal(await page.locator('.onglets a[aria-current="page"]').textContent(), 'Réglages'); // Mes motos : sous l'onglet Réglages
     await retour(); await titre('Réglages');
     await page.click('text=Importer un historique'); await titre('Importer un historique');
+    assert.equal(await page.locator('.onglets').isVisible(), false); // pas d'onglets pendant une saisie
     await retour(); await titre('Réglages');
     await page.click('text=Mes motos'); await titre('Mes motos');
     await page.click('[aria-label="Modifier Ma moto"]'); await titre('Ma moto');
@@ -237,15 +242,17 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await retour(); await titre('Réglages');
     await page.click('text=Carnet d\'entretien pour un acheteur'); await titre('Carnet pour un acheteur');
     await retour(); await titre('Réglages');
-    await retour(); await titre('Ma moto');
-    await page.click('text=Historique'); await titre('Historique');
+    await page.goBack(); await titre('Ma moto'); // bouton retour du téléphone sur un onglet : l'accueil
+    await onglet('Historique'); await titre('Historique');
     await page.locator('.entree a').first().click(); await titre('Modifier');
     await retour(); await titre('Historique');
     await page.click('text=Carnet d\'entretien pour un acheteur'); await titre('Carnet pour un acheteur');
     await page.goBack(); await titre('Historique'); // bouton retour du téléphone
-    await retour(); await titre('Ma moto');
-    await page.click('text=Bilan'); await titre('Bilan');
-    await retour(); await titre('Ma moto');
+    await onglet('Bilan'); await titre('Bilan'); // d'un onglet à l'autre : pas de pile d'écrans
+    await page.goBack(); await titre('Ma moto');
+    await onglet('Bilan'); await titre('Bilan');
+    await onglet('Moto'); await titre('Ma moto');
+    assert.match(page.url(), /#\/$/);
     await page.click('[aria-label="Noter : Plein d\'essence"]'); await titre("Plein d'essence");
     // L'écran s'affiche pendant le toucher : le kilométrage a le curseur (Chrome ouvre alors le clavier).
     assert.equal(await page.evaluate(() => document.activeElement?.name), 'km');
