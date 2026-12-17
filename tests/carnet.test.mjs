@@ -78,6 +78,19 @@ test('carburant : consommation de plein à plein, par mois et par année', () =>
   assert.equal(bilansPar(e, 'annee')[0].pleins, 3);
 });
 
+test('carburant : des pleins sans litres comptent pour la distance et le coût, pas pour la consommation', () => {
+  const e = [
+    { date: '2026-06-01', type: 'plein', km: 1000, litres: null, prix: 20 },
+    { date: '2026-06-10', type: 'plein', km: 1400, litres: null, prix: 20 },
+    { date: '2026-06-20', type: 'plein', km: 1800, litres: 10, prix: 20 },
+  ];
+  const b = bilanCarburant(e);
+  assert.equal(b.km, 800);
+  assert.equal(b.conso, 2.5);    // 10 L sur les 400 km du dernier plein
+  assert.equal(b.cout100, 5);    // 40 € sur 800 km
+  assert.equal(b.prixLitre, 2);
+});
+
 test('import d’un historique venu d’ailleurs', () => {
   const csv = 'Date,Kilométrage,Litres,Montant (€)\n05/12/2026,10250,"12,5",23.75\n15/12/2026,10500,12.5,25\nligne vide,,,';
   const r = lireHistorique(csv);
