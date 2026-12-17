@@ -13,7 +13,7 @@ import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, dernier
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.4.1'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.4.3'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -126,12 +126,12 @@ function noter(type, existante = null) {
       ${existante ? `<label>Catégorie<select name="type">${Object.values(TYPES).filter(x => !x.libre && x.id !== 'nettoyage').map(x => `<option value="${x.id}"${x.id === type ? ' selected' : ''}>${h(x.id === 'graissage' ? 'Chaîne (graissage, nettoyage)' : x.long)}</option>`).join('')}<optgroup label="Autre entretien">${LIBRES.map(id => `<option value="${id}"${id === type ? ' selected' : ''}>${h(CATEGORIES[id])}</option>`).join('')}</optgroup></select></label>`
         : t.libre ? `<fieldset class="categories"><legend>Catégorie</legend>${LIBRES.map(id => `<label class="puce"><input type="radio" name="categorie" value="${id}" required>${h(CATEGORIES[id])}</label>`).join('')}</fieldset>` : ''}
       ${existante && M.length > 1 ? `<label>Moto<select name="moto">${M.map(m => `<option value="${h(m.id)}"${m.id === motoDeLaLigne ? ' selected' : ''}>${h(m.nom)}</option>`).join('')}</select></label>` : ''}
-      <label class="case" data-pour="graissage"><input type="checkbox" name="nettoyee"${nettoyee ? ' checked' : ''}> J'ai aussi nettoyé la chaîne${!existante && etat(E, 'nettoyage', S.reglages()).aFaire ? ' <span class="etiquette">Nettoyage à faire</span>' : ''}</label>
       <label>Date<input name="date" type="date" value="${h(v.date ?? aujourdhui())}" max="${aujourdhui()}" required></label>
       <label>Kilométrage<input name="km" inputmode="numeric" placeholder="${compteur != null ? h(nb(compteur)) : 'ex. 12 450'}" value="${existante ? champ('km', v.km) : compteur ?? ''}" enterkeyhint="next"${existante ? '' : ' autofocus'}></label>
       <label data-pour="plein">Litres<input name="litres" inputmode="decimal" placeholder="ex. 12,5" value="${champ('litres', v.litres)}" enterkeyhint="next"></label>
       <label data-pour="plein libre"><span>Prix payé (€)<span class="facultatif" data-pour="libre"> (facultatif)</span></span><input name="prix" inputmode="decimal" placeholder="ex. 24,30" value="${champ('prix', v.prix)}" enterkeyhint="done"></label>
       <p class="aide" id="prix-litre" data-pour="plein"></p>
+      <label class="case" data-pour="graissage"><input type="checkbox" name="nettoyee"${nettoyee ? ' checked' : ''}> J'ai aussi nettoyé la chaîne${!existante && etat(E, 'nettoyage', S.reglages()).aFaire ? ' <span class="etiquette">Nettoyage à faire</span>' : ''}</label>
       <label class="case" data-pour="graissage pression libre"><input type="checkbox" name="garage"${v.garage ? ' checked' : ''}> Fait par le garage</label>
       <label><span data-pour-note>Note</span><input name="note" maxlength="200" value="${h(v.note ?? '')}"></label>
       <button class="principal" type="submit">Enregistrer</button>
@@ -434,7 +434,9 @@ app.addEventListener('click', ev => {
 let dernier = -1; // numéro de l'écran affiché (voir profondeur)
 const ECRANS = { '': accueil, historique, bilan, reglages, importer, motos, fiche };
 let ecran = '';
+let rendu = ''; // l'adresse de l'écran affiché
 function route() {
+  rendu = location.hash;
   // Un nouvel écran (lien, saisie d'adresse) n'a pas encore de numéro : il vient après celui d'où l'on vient.
   if (history.state?.n == null) history.replaceState({ n: dernier + 1 }, '');
   dernier = profondeur();
@@ -448,7 +450,16 @@ S.surChangement(() => {
   if (['', 'historique', 'bilan', 'motos', 'fiche'].includes(ecran)) { const y = scrollY; ECRANS[ecran](); window.scrollTo(0, y); }
   else { const s = document.querySelector('.sync'); if (s) s.outerHTML = ligneSync(); }
 });
-addEventListener('hashchange', route);
+// Chrome n'ouvre le clavier que si le champ reçoit le curseur pendant le toucher lui-même : un lien vers une saisie
+// affiche donc l'écran tout de suite, dans le toucher, au lieu d'attendre l'événement « hashchange » (qui arrive après).
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('a[href^="#/noter/"]');
+  if (!a || ev.defaultPrevented || ev.button || ev.ctrlKey || ev.metaKey) return;
+  ev.preventDefault();
+  history.pushState(null, '', a.getAttribute('href'));
+  route();
+});
+addEventListener('hashchange', () => { if (location.hash !== rendu) route(); });
 addEventListener('online', () => S.synchroniser());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') S.synchroniser(); });
 route();

@@ -224,6 +224,9 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.click('text=Bilan'); await titre('Bilan');
     await retour(); await titre('Ma moto');
     await page.click('[aria-label="Noter : Plein d\'essence"]'); await titre("Plein d'essence");
+    // L'écran s'affiche pendant le toucher : le kilométrage a le curseur (Chrome ouvre alors le clavier).
+    assert.equal(await page.evaluate(() => document.activeElement?.name), 'km');
+    assert.match(page.url(), /#\/noter\/plein$/);
     await retour(); await titre('Ma moto');
 
     // App ouverte directement sur une saisie (raccourci de l'icône) : retour → accueil, ou Modifier → Historique.
