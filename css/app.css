@@ -390,3 +390,10 @@ a.sync { color: var(--retard); }
   .tableau { grid-template-columns: 1fr 1fr; column-gap: 24px; align-items: start; }
   .tableau > .colonne { min-width: 0; }
 }
+
+/* ---------- date d'achat : les lignes des propriétaires précédents ---------- */
+.jalon { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px var(--marge); background: var(--accent-doux); color: var(--encre); font-size: .9375rem; }
+.jalon svg { width: 20px; height: 20px; color: var(--accent-texte); margin-top: 1px; }
+.entree.ancien .nom { font-weight: 500; }
+.detail.proprio { font-size: .875rem; font-style: italic; }
+.feuille tr.jalon td { padding-top: 10px; color: var(--papier-doux); font-weight: 600; border-bottom: 1px solid var(--papier-encre); }

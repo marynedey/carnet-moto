@@ -303,13 +303,28 @@ export function kmParJour(releves, fenetre = 90) {
   return j > 0 ? (fin.km - debut.km) / j : null;
 }
 
-/** Chiffres d'une année : km parcourus, entretiens, passages au garage (jours), dépensé en carburant. */
-export function chiffresAnnee(entrees, annee) {
-  const R = relevesKm(entrees), dans = R.filter(r => r.date.startsWith(annee));
-  const avant = R.filter(r => r.date < annee).pop() ?? dans[0];
-  const lignes = entrees.filter(e => e.date.startsWith(annee) && TYPES[e.type]);
+/* ---------- date d'achat : ce qui est avant appartient aux propriétaires précédents ---------- */
+
+/** Vrai si la ligne date d'avant l'achat de la moto (`moto.achat`, AAAA-MM-JJ) : faite par un propriétaire précédent. */
+export const avantAchat = (e, moto) => Boolean(moto?.achat && e.date < moto.achat);
+/** Les lignes à moi (depuis l'achat ; toutes si la date d'achat n'est pas connue). */
+export const aMoi = (entrees, moto) => entrees.filter(e => !avantAchat(e, moto));
+
+/**
+ * Km parcourus dans une période (relevés du compteur), depuis l'achat seulement : le point de départ est le dernier
+ * relevé avant la période s'il est à moi, sinon le premier relevé de la période.
+ */
+export function kmPeriode(entrees, periode, moto) {
+  const R = relevesKm(entrees).filter(r => !avantAchat(r, moto)), dans = R.filter(r => r.date.startsWith(periode));
+  const avant = R.filter(r => r.date < periode).pop() ?? dans[0];
+  return dans.length && avant ? dans[dans.length - 1].km - avant.km : 0;
+}
+
+/** Chiffres d'une année (à moi) : km parcourus, entretiens, passages au garage (jours), dépensé en carburant. */
+export function chiffresAnnee(entrees, annee, moto) {
+  const lignes = aMoi(entrees, moto).filter(e => e.date.startsWith(annee) && TYPES[e.type]);
   return {
-    km: dans.length && avant ? dans[dans.length - 1].km - avant.km : 0,
+    km: kmPeriode(entrees, annee, moto),
     entretiens: lignes.filter(estEntretien).length,
     garage: new Set(lignes.filter(e => e.garage).map(e => e.date)).size,
     carburant: lignes.filter(e => e.type === 'plein').reduce((s, e) => s + (e.prix ?? 0), 0),
@@ -342,17 +357,14 @@ export function coutAssurance(tarifs = [], debut, fin) {
   return Math.round(total * 100) / 100;
 }
 
-/** Km parcourus dans une période (relevés du compteur). */
-export function kmPeriode(entrees, periode) {
-  const R = relevesKm(entrees), dans = R.filter(r => r.date.startsWith(periode));
-  const avant = R.filter(r => r.date < periode).pop() ?? dans[0];
-  return dans.length && avant ? dans[dans.length - 1].km - avant.km : 0;
-}
-
-/** Ce qu'a coûté la moto dans une période (jusqu'à `jour` pour l'assurance) : par poste, total, et par km. */
+/**
+ * Ce qu'a coûté la moto dans une période (jusqu'à `jour` pour l'assurance) : par poste, total, et par km.
+ * Seulement depuis l'achat : ce qu'ont payé les propriétaires précédents ne compte pas.
+ */
 export function couts(entrees, moto, periode, jour = aujourdhui()) {
-  const [debut, finP] = bornes(periode), fin = finP < jour ? finP : jour;
-  const L = entrees.filter(e => e.date.startsWith(periode) && TYPES[e.type] && e.prix != null);
+  const [debutP, finP] = bornes(periode), fin = finP < jour ? finP : jour;
+  const debut = moto?.achat && moto.achat > debutP ? moto.achat : debutP;
+  const L = aMoi(entrees, moto).filter(e => e.date.startsWith(periode) && TYPES[e.type] && e.prix != null);
   const somme = f => Math.round(L.filter(f).reduce((s, e) => s + e.prix, 0) * 100) / 100;
   const c = {
     carburant: somme(e => e.type === 'plein'),
@@ -360,13 +372,13 @@ export function couts(entrees, moto, periode, jour = aujourdhui()) {
     assurance: debut <= fin ? coutAssurance(moto?.assurances, debut, fin) : 0,
     frais: somme(e => TYPES[e.type].frais),
   };
-  const total = Math.round((c.carburant + c.entretiens + c.assurance + c.frais) * 100) / 100, km = kmPeriode(entrees, periode);
+  const total = Math.round((c.carburant + c.entretiens + c.assurance + c.frais) * 100) / 100, km = kmPeriode(entrees, periode, moto);
   return { ...c, total, km, parKm: km > 0 ? total / km : null };
 }
 
-/** Les périodes (mois ou années) du carnet, de la plus récente à la plus ancienne, jusqu'à `jour`. */
+/** Les périodes (mois ou années) du carnet depuis l'achat, de la plus récente à la plus ancienne, jusqu'à `jour`. */
 export function periodes(entrees, moto, par = 'mois', jour = aujourdhui()) {
-  const dates = [...entrees.filter(e => TYPES[e.type]).map(e => e.date), ...(moto?.assurances ?? []).map(t => t.depuis).filter(Boolean)].sort();
+  const dates = [...aMoi(entrees, moto).filter(e => TYPES[e.type]).map(e => e.date), ...(moto?.assurances ?? []).map(t => t.depuis).filter(Boolean), moto?.achat].filter(Boolean).filter(d => !moto?.achat || d >= moto.achat).sort();
   if (!dates.length) return [];
   const out = [];
   if (par === 'annee') for (let a = +dates[0].slice(0, 4); a <= +jour.slice(0, 4); a++) out.push(String(a));

@@ -9,12 +9,12 @@
 //   #/motos         mes motos : choisir celle qu'on regarde, en ajouter une
 //   #/moto/<id>     profil d'une moto (nom, modèle, année, immatriculation, n° de série) ; #/moto/nouvelle
 //   #/fiche         carnet d'entretien de la moto pour un acheteur (à enregistrer en PDF)
-import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
+import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, avantAchat, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
 import * as S from './stockage.js';
 import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.7.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.8.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -25,6 +25,7 @@ const fixe = (n, d) => n.toLocaleString('fr-FR', { minimumFractionDigits: d, max
 const km = n => (n == null ? null : nb(n) + ' km');
 const jourCourt = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 const moisNom = p => { const s = new Date(p + '-15T12:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
+const dateLongue = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 const ilya = j => (j == null ? 'Jamais noté' : j === 0 ? "Aujourd'hui" : j === 1 ? 'Hier' : `Il y a ${j} j`);
 
 const ICONES = {
@@ -35,6 +36,7 @@ const ICONES = {
   bas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   suppr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
   chevron: '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  cle: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="M10.5 12.5L20 3M16 7l3 3M14 9l2 2"/></svg>',
   coche: '<svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   // onglets
   moto: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 18.5a8.5 8.5 0 1 1 14.8 0"/><path d="M12 14.5l3.6-4.6"/><circle cx="12" cy="14.5" r="1.3"/></svg>',
@@ -128,7 +130,7 @@ function accueil() {
       <span class="barre"><i style="width:${Math.max(4, Math.round(st.part * 100))}%"></i></span>
     </a>`;
   };
-  const annee = jour.slice(0, 4), A = chiffresAnnee(E, annee), C = couts(E, m, annee, jour);
+  const annee = jour.slice(0, 4), A = chiffresAnnee(E, annee, m), C = couts(E, m, annee, jour);
   const s_ = (n, mot) => `${mot}${n > 1 ? 's' : ''}`;
   const recents = [...E].map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).slice(0, 4).map(([e]) => e);
   const photo = S.photo(m.id), idm = encodeURIComponent(m.id);
@@ -265,12 +267,16 @@ function historique() {
   const filtres = [['tout', 'Tout'], ...Object.entries(CATEGORIES).filter(([c]) => presentes.has(c))];
   if (!presentes.has(filtre)) filtre = 'tout';
   const E = T.map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).map(([e]) => e).filter(e => filtre === 'tout' || TYPES[e.type].categorie === filtre);
-  let mois = '';
+  let mois = '', jalon = false;
+  const moto = S.moto(), achat = moto.achat;
   const lignes = E.map(e => {
     const m = e.date.slice(0, 7), mois0 = mois, titre = m !== mois ? `<h2 class="mois">${h(moisNom(m))}</h2>` : ''; mois = m;
+    // Au passage de l'achat : un repère, puis les lignes des propriétaires précédents.
+    const ancien = avantAchat(e, moto), repere = ancien && !jalon ? `<p class="jalon">${ICONES.cle}<span>Achetée le ${h(dateLongue(achat))}. En dessous : les propriétaires précédents (pas dans tes coûts).</span></p>` : '';
+    if (ancien) jalon = true;
     const libre = TYPES[e.type].libre; // la note dit ce qui a été fait : elle sert de titre, la catégorie passe dans le détail
     const detail = [libre ? CATEGORIES[e.type] : null, km(e.km), e.litres != null ? nb(e.litres, 2) + ' L' : null, e.prix != null ? euros(e.prix) : null, libre ? null : e.note || null].filter(Boolean).join(', ');
-    return `${titre ? (mois0 ? '</section>' : '') + titre + '<section class="groupe">' : ''}<div class="entree"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}${e.garage ? '<span class="tampon">Garage</span>' : ''}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span></span></a>
+    return `${titre ? (mois0 ? '</section>' : '') + titre + '<section class="groupe">' : ''}${repere}<div class="entree${ancien ? ' ancien' : ''}"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}${e.garage ? '<span class="tampon">Garage</span>' : ''}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span>${ancien ? '<span class="detail proprio">Propriétaire précédent</span>' : ''}</span></a>
       <button class="bouton-icone" data-suppr="${h(cle(e))}" aria-label="Supprimer la ligne du ${h(jourCourt(e.date))}">${ICONES.suppr}</button></div>`;
   }).join('');
   app.innerHTML = `${titreOnglet('Historique')}
@@ -298,13 +304,14 @@ function blocCouts(c) {
 }
 
 function bilan() {
-  const E = S.entrees(), m = S.moto(), jour = aujourdhui(), P = periodes(E, m, par, jour);
+  const T = S.entrees(), m = S.moto(), jour = aujourdhui(), P = periodes(T, m, par, jour);
+  const E = T.filter(e => !avantAchat(e, m)); // les lignes des propriétaires précédents ne sont pas dans le bilan
   const entretiens = p => [
     ...ENTRETIENS.map(t => [TYPES[t].nom.toLowerCase(), E.filter(e => e.type === t && e.date.startsWith(p)).length]),
     ...LIBRES.filter(t => t !== 'frais').map(t => [CATEGORIES[t].toLowerCase(), E.filter(e => e.type === t && e.date.startsWith(p)).length]),
   ].filter(([, n]) => n).map(([nom, n]) => `${nom}${n > 1 ? ` (${n})` : ''}`).join(', ');
   const carte = p => {
-    const c = couts(E, m, p, jour), b = bilanCarburant(E, d => d.startsWith(p));
+    const c = couts(T, m, p, jour), b = bilanCarburant(E, d => d.startsWith(p));
     if (!c.total && !b.pleins && !entretiens(p)) return '';
     return `<section class="carte periode-bilan">
     <h2>${h(par === 'mois' ? moisNom(p) : p)}</h2>
@@ -427,6 +434,7 @@ function profilMoto(arg) {
       ${champ('annee', 'Année', '', 'inputmode="numeric" maxlength="4" placeholder="ex. 2019"')}
       ${champ('immat', 'Immatriculation', '(facultatif)', 'maxlength="20" autocapitalize="characters" placeholder="AB-123-CD"')}
       ${champ('vin', 'Numéro de série (VIN)', '(facultatif)', 'maxlength="20" autocapitalize="characters" spellcheck="false"')}
+      ${champ('achat', "Date d'achat", '(ce qui est avant ne compte pas dans tes coûts)', `type="date" max="${aujourdhui()}"`)}
       <fieldset class="assurance"><legend>Assurance <span class="facultatif">(pour le coût de la moto)</span></legend>
         <div class="tarifs">${(m.assurances?.length ? m.assurances : [{}]).map(ligneTarif).join('')}</div>
         <button class="lien" type="button" data-action="tarif">Le prix a changé : ajouter un tarif</button>
@@ -453,7 +461,7 @@ function profilMoto(arg) {
     ev.preventDefault();
     const val = k => f[k].value.trim();
     const moto = { id: nouvelle ? nouvelId(val('nom'), M) : m.id, nom: val('nom') || 'Ma moto' };
-    for (const k of ['modele', 'annee', 'immat', 'vin']) moto[k] = val(k);
+    for (const k of ['modele', 'annee', 'immat', 'vin', 'achat']) moto[k] = val(k);
     moto.assurances = [...f.querySelectorAll('.tarif')].map(t => ({ montant: lireNombre(t.querySelector('[name=montant]').value), par: t.querySelector('[name=par]').value, depuis: t.querySelector('[name=depuis]').value }))
       .filter(t => t.montant > 0 && t.depuis).sort((a, b) => a.depuis.localeCompare(b.depuis));
     S.faire({ op: 'moto', moto });
@@ -490,7 +498,6 @@ const optionsFiche = { pleins: true, prix: false, notes: true };
 function fiche() {
   const m = S.moto(), E = S.entrees(), o = optionsFiche;
   const tri = [...E].sort((a, b) => b.date.localeCompare(a.date)), entretiens = tri.filter(estEntretien);
-  const dateLongue = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   const dateCourte = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR');
   const compteur = dernierKm(E), debut = tri.at(-1)?.date;
   const operation = e => (TYPES[e.type].libre ? `${CATEGORIES[e.type]} : ${libelle(e)}` : TYPES[e.type].long);
@@ -517,10 +524,11 @@ function fiche() {
         ${m.vin ? `<dt>N° de série</dt><dd>${h(m.vin)}</dd>` : ''}
         ${compteur != null ? `<dt>Kilométrage</dt><dd>${h(nb(compteur))} km (dernier relevé)</dd>` : ''}
         ${debut ? `<dt>Suivi depuis</dt><dd>${h(dateLongue(debut))}</dd>` : ''}
+        ${m.achat ? `<dt>Propriétaire actuel</dt><dd>depuis le ${h(dateLongue(m.achat))}</dd>` : ''}
       </dl>
       ${dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${dernieres.map(([t, d]) => `<li><strong>${h(TYPES[t].libre ? libelle(d).replace(/\s*\([^)]*\)\s*$/, '') : TYPES[t].long)}</strong> : ${h(dateLongue(d.date))}${d.km != null ? ` à ${h(nb(d.km))} km` : ''}${d.garage ? ' (garage)' : ''}</li>`).join('')}</ul>` : ''}
       <h2>Entretiens (${entretiens.length})</h2>
-      ${entretiens.length ? `<table><thead><tr><th>Date</th><th class="nombre">Km</th><th>Opération</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${entretiens.map(ligne).join('')}</tbody></table>` : '<p>Aucun entretien noté.</p>'}
+      ${entretiens.length ? `<table><thead><tr><th>Date</th><th class="nombre">Km</th><th>Opération</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${entretiens.map((e, i) => (avantAchat(e, m) && !(i && avantAchat(entretiens[i - 1], m)) ? `<tr class="jalon"><td colspan="${o.prix ? 4 : 3}">Avant le ${h(dateLongue(m.achat))} : propriétaires précédents</td></tr>` : '') + ligne(e)).join('')}</tbody></table>` : '<p>Aucun entretien noté.</p>'}
       ${o.pleins && bc.pleins ? `<h2>Carburant</h2>
         <p>${bc.pleins} plein${bc.pleins > 1 ? 's' : ''}${bc.km ? ` sur ${h(nb(bc.km))} km suivis` : ''}${bc.conso ? `, consommation moyenne ${bc.estime ? '≈ ' : ''}${h(fixe(bc.conso, 1))} L/100 km` : ''}${o.prix && bc.cout100 ? `, ${h(euros(bc.cout100))} aux 100 km` : ''}.</p>
         <table><thead><tr><th>Date</th><th class="nombre">Km</th><th class="nombre">Litres</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${tri.filter(e => e.type === 'plein').map(e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td class="nombre">${e.litres != null ? h(nb(e.litres, 2)) : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`).join('')}</tbody></table>` : ''}

@@ -223,6 +223,19 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.getByText('Enregistré dans carnet.csv').waitFor();
     assert.doesNotMatch(gh.texte, /pression/);
 
+    // Date d'achat : enregistrée dans le profil ; dans l'historique, un repère puis les lignes des propriétaires précédents.
+    const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    await page.goto(base + '#/moto/moto');
+    await page.evaluate(() => { document.querySelector('input[name=achat]').removeAttribute('max'); });
+    await page.fill('input[name=achat]', hier);
+    await page.click('text=Enregistrer');
+    await page.waitForFunction(() => !document.querySelector('.sync')?.textContent.includes('Enregistrement'));
+    assert.match(gh.fichiers['motos.json'].texte, new RegExp(`"achat": "${hier}"`));
+    await page.goto(base + '#/historique');
+    assert.equal(await page.locator('.jalon').count(), 1);
+    assert.ok(await page.locator('.entree.ancien').count() >= 1);
+    assert.equal(await page.locator('.entree:not(.ancien)').count() + await page.locator('.entree.ancien').count(), await page.locator('.entree').count());
+
     // Retours : toujours à l'écran d'où l'on vient (en touchant les liens de l'app, comme sur le téléphone).
     const titre = async t => page.getByRole('heading', { name: t, exact: true }).waitFor();
     const retour = () => page.click('header [aria-label="Retour"]');

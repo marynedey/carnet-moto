@@ -223,3 +223,27 @@ test('ce que coûte la moto : assurance répartie, postes, coût au km', async (
   assert.deepEqual(periodes(e, moto, 'mois', '2026-04-10'), ['2026-04', '2026-03', '2026-02', '2026-01']);
   assert.deepEqual(periodes(e, moto, 'annee', '2026-04-10'), ['2026']);
 });
+
+test("date d'achat : ce qui est avant appartient aux propriétaires précédents et ne compte pas dans mes coûts", async () => {
+  const { couts, chiffresAnnee, periodes, avantAchat, kmPeriode } = await import('../js/carnet.js');
+  const moto = { id: 'moto', achat: '2026-04-02', assurances: [{ depuis: '2026-01-01', montant: 365, par: 'an' }] };
+  const e = [
+    { date: '2025-06-10', type: 'moteur', km: 15000, prix: 150, note: 'Vidange (ancien propriétaire)', garage: true },
+    { date: '2026-03-20', type: 'pneus', km: 19500, prix: 120, note: 'Pneu avant (ancien propriétaire)' },
+    { date: '2026-04-10', type: 'plein', km: 20000, litres: 10, prix: 20 },
+    { date: '2026-04-30', type: 'plein', km: 20300, litres: 10, prix: 20 },
+    { date: '2026-05-07', type: 'freins', km: 20400, prix: 60, note: 'Purge' },
+  ];
+  assert.equal(avantAchat(e[1], moto), true);
+  assert.equal(avantAchat(e[2], moto), false);
+  assert.equal(avantAchat(e[1], { id: 'x' }), false); // sans date d'achat, tout est à moi
+  const c = couts(e, moto, '2026', '2026-05-31');
+  assert.equal(c.entretiens, 60); // pas le pneu de mars
+  assert.equal(c.carburant, 40);
+  assert.equal(c.assurance, 60); // du 2 avril au 31 mai : 60 jours à 1 € (pas depuis janvier)
+  assert.equal(c.km, 400); // depuis le premier relevé après l'achat (pas depuis 19 500)
+  assert.equal(kmPeriode(e, '2026', moto), 400);
+  assert.deepEqual(chiffresAnnee(e, '2026', moto), { km: 400, entretiens: 1, garage: 0, carburant: 40 });
+  assert.deepEqual(periodes(e, moto, 'mois', '2026-05-31'), ['2026-05', '2026-04']);
+  assert.equal(couts(e, { id: 'x' }, '2026', '2026-05-31').entretiens, 180); // sans date d'achat : tout compte
+});
