@@ -9,12 +9,12 @@
 //   #/motos         mes motos : choisir celle qu'on regarde, en ajouter une
 //   #/moto/<id>     profil d'une moto (nom, modèle, année, immatriculation, n° de série) ; #/moto/nouvelle
 //   #/fiche         carnet d'entretien de la moto pour un acheteur (à enregistrer en PDF)
-import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, dernierKm, bilanCarburant, bilansPar, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
+import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
 import * as S from './stockage.js';
 import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.5.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.6.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -96,7 +96,7 @@ function accueil() {
       <span class="barre"><i style="width:${Math.max(4, Math.round(st.part * 100))}%"></i></span>
     </a>`;
   };
-  const mois = jour.slice(0, 7), annee = jour.slice(0, 4), A = chiffresAnnee(E, annee);
+  const mois = jour.slice(0, 7), annee = jour.slice(0, 4), A = chiffresAnnee(E, annee), C = couts(E, m, annee, jour);
   const bilan = (nom, b) => `<div class="periode"><span class="nom">${h(nom)}</span><span class="detail">${b.pleins ? [euros(b.prix, 0), (b.estime ? '≈ ' : '') + nb(b.litres, 1) + ' L', b.conso ? (b.estime ? '≈ ' : '') + fixe(b.conso, 1) + ' L/100' : null].filter(Boolean).join(' · ') : 'Aucun plein'}</span></div>`;
   const tuile = (valeur, nom) => `<div class="tuile"><strong>${valeur}</strong><span>${nom}</span></div>`;
   const recents = [...E].map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).slice(0, 5).map(([e]) => e);
@@ -113,11 +113,11 @@ function accueil() {
         ${tuile(nb(A.km), `km en ${annee}`)}
         ${tuile(A.entretiens, `entretien${A.entretiens > 1 ? 's' : ''}`)}
         ${tuile(A.garage, `passage${A.garage > 1 ? 's' : ''} au garage`)}
-        ${tuile(euros(A.carburant, 0), 'de carburant')}
+        <a class="tuile" href="#/bilan"><strong>${euros(C.total, 0)}</strong><span>dépensés en ${annee}</span></a>
       </div>
       <section class="carte rappels"><h2>Prochains entretiens</h2>
         <div class="lignes">${['chaine', 'pression', 'plein'].map(ligne).join('')}</div>
-        <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien : pneus, freins, vidange…</a>
+        <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien ou frais…</a>
       </section>
       <section class="carte km-carte"><h2>Kilométrage</h2>
         <p class="detail">${h(resumeKm(E))}</p>
@@ -128,7 +128,10 @@ function accueil() {
         ${recents.length ? `<ol class="fil">${recents.map(e => `<li><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}${e.garage ? ' <span class="tampon">Garage</span>' : ''}</span><span class="detail">${h([TYPES[e.type].libre ? CATEGORIES[e.type] : null, km(e.km), e.prix != null ? euros(e.prix) : null].filter(Boolean).join(' · '))}</span></span></li>`).join('')}</ol>` : '<p class="vide">Rien de noté pour l\'instant.</p>'}
         <a class="lien-carte" href="#/historique">Tout l'historique →</a>
       </section>
-      <section class="carte carburant"><h2>Carburant</h2>
+      <section class="carte couts"><h2>Ce que coûte la moto en ${annee}</h2>
+        ${blocCouts(C)}
+        ${!m.assurances?.length ? `<a class="lien-carte" href="#/moto/${encodeURIComponent(m.id)}">Ajouter l'assurance →</a>` : ''}
+        <h2>Carburant</h2>
         ${bilan(moisNom(mois), bilanCarburant(E, d => d.startsWith(mois)))}
         ${bilan(annee, bilanCarburant(E, d => d.startsWith(annee)))}
         <a class="lien-carte" href="#/bilan">Le bilan →</a>
@@ -163,7 +166,7 @@ function noter(type, existante = null) {
       <label>Date<input name="date" type="date" value="${h(v.date ?? aujourdhui())}" max="${aujourdhui()}" required></label>
       <label>Kilométrage<input name="km" inputmode="numeric" placeholder="${compteur != null ? h(nb(compteur)) : 'ex. 12 450'}" value="${existante ? champ('km', v.km) : compteur ?? ''}" enterkeyhint="next"${existante ? '' : ' autofocus'}></label>
       <label data-pour="plein">Litres<input name="litres" inputmode="decimal" placeholder="ex. 12,5" value="${champ('litres', v.litres)}" enterkeyhint="next"></label>
-      <label data-pour="plein libre"><span>Prix payé (€)<span class="facultatif" data-pour="libre"> (facultatif)</span></span><input name="prix" inputmode="decimal" placeholder="ex. 24,30" value="${champ('prix', v.prix)}" enterkeyhint="done"></label>
+      <label data-pour="plein libre graissage pression"><span>Prix payé (€)<span class="facultatif" data-pour="libre graissage pression"> (facultatif)</span></span><input name="prix" inputmode="decimal" placeholder="ex. 24,30" value="${champ('prix', v.prix)}" enterkeyhint="done"></label>
       <p class="aide" id="prix-litre" data-pour="plein"></p>
       <label class="case" data-pour="graissage"><input type="checkbox" name="nettoyee"${nettoyee ? ' checked' : ''}> J'ai aussi nettoyé la chaîne${!existante && etat(E, 'nettoyage', S.reglages()).aFaire ? ' <span class="etiquette">Nettoyage à faire</span>' : ''}</label>
       <label class="case" data-pour="graissage pression libre"><input type="checkbox" name="garage"${v.garage ? ' checked' : ''}> Fait par le garage</label>
@@ -175,7 +178,7 @@ function noter(type, existante = null) {
   const adapter = () => {
     const ty = typeChoisi(), libre = Boolean(TYPES[ty].libre);
     for (const el of f.querySelectorAll('[data-pour]')) el.hidden = !el.dataset.pour.split(' ').some(p => p === ty || (p === 'libre' && libre));
-    f.querySelector('[data-pour-note]').innerHTML = libre ? 'Ce qui a été fait' : 'Note <span class="facultatif">(facultatif)</span>';
+    f.querySelector('[data-pour-note]').innerHTML = TYPES[ty].frais ? 'Pour quoi' : libre ? 'Ce qui a été fait' : 'Note <span class="facultatif">(facultatif)</span>';
     f.note.placeholder = libre ? (TYPES[ty].exemple ? 'ex. ' + TYPES[ty].exemple : '') : ty === 'plein' ? 'station, sans-plomb 98…' : '';
     f.note.required = libre;
   };
@@ -190,7 +193,7 @@ function noter(type, existante = null) {
     ev.preventDefault();
     const choisi = typeChoisi(), ty = choisi === 'graissage' && f.nettoyee.checked ? 'nettoyage' : choisi;
     const plein = ty === 'plein', libre = Boolean(TYPES[ty].libre);
-    const entree = { date: f.date.value || aujourdhui(), type: ty, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: plein || libre ? lireNombre(f.prix.value) : null, note: f.note.value.trim() };
+    const entree = { date: f.date.value || aujourdhui(), type: ty, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: lireNombre(f.prix.value), note: f.note.value.trim() };
     const m = motoPourEcrire(f.moto?.value ?? motoDeLaLigne, M); if (m) entree.moto = m;
     if (!plein && f.garage.checked) entree.garage = true;
     if (entree.km != null) entree.km = Math.round(entree.km);
@@ -253,31 +256,42 @@ function litresDetail(b) {
   if (b.estime) return `≈ ${nb(b.litres, 1)} L<small>${b.pleinsAvecLitres ? notes + ', le reste' : 'tout'} estimé d'après le prix</small>`;
   return b.pleinsAvecLitres ? notes : '–';
 }
+// Ce que coûte la moto dans une période : total, par km, et chaque poste (barre à la part du total).
+const POSTES = [['carburant', 'Carburant'], ['entretiens', 'Entretiens'], ['assurance', 'Assurance'], ['frais', 'Autres frais']];
+function blocCouts(c) {
+  const max = Math.max(...POSTES.map(([k]) => c[k]), 0.01);
+  return `<p class="cout-total"><strong>${euros(c.total, 0)}</strong>${c.parKm ? `<span>soit ${euros(c.parKm)} par km</span>` : ''}</p>
+    <ul class="postes">${POSTES.filter(([k]) => c[k] > 0).map(([k, nom]) => `<li><span class="nom">${nom}</span><span class="montant">${euros(c[k], 0)}</span><span class="barre"><i style="width:${Math.max(2, Math.round(c[k] / max * 100))}%"></i></span></li>`).join('')}</ul>`;
+}
+
 function bilan() {
-  const E = S.entrees(), B = bilansPar(E, par);
+  const E = S.entrees(), m = S.moto(), jour = aujourdhui(), P = periodes(E, m, par, jour);
   const entretiens = p => [
     ...ENTRETIENS.map(t => [TYPES[t].nom.toLowerCase(), E.filter(e => e.type === t && e.date.startsWith(p)).length]),
-    ...LIBRES.map(t => [CATEGORIES[t].toLowerCase(), E.filter(e => e.type === t && e.date.startsWith(p)).length]),
+    ...LIBRES.filter(t => t !== 'frais').map(t => [CATEGORIES[t].toLowerCase(), E.filter(e => e.type === t && e.date.startsWith(p)).length]),
   ].filter(([, n]) => n).map(([nom, n]) => `${nom}${n > 1 ? ` (${n})` : ''}`).join(' · ');
-  const garage = p => E.filter(e => TYPES[e.type].libre && e.prix != null && e.date.startsWith(p)).reduce((t, e) => t + e.prix, 0);
-  const carte = b => `<section class="bloc periode-bilan">
-    <h2>${h(par === 'mois' ? moisNom(b.periode) : b.periode)}</h2>
-    <dl>
-      <dt>Dépensé</dt><dd>${euros(b.prix)}</dd>
+  const carte = p => {
+    const c = couts(E, m, p, jour), b = bilanCarburant(E, d => d.startsWith(p));
+    if (!c.total && !b.pleins && !entretiens(p)) return '';
+    return `<section class="bloc periode-bilan">
+    <h2>${h(par === 'mois' ? moisNom(p) : p)}</h2>
+    ${c.total ? blocCouts(c) : ''}
+    ${b.pleins ? `<h3>Carburant</h3><dl>
       <dt>Pleins</dt><dd>${b.pleins}</dd>
       <dt>Litres</dt><dd>${litresDetail(b)}</dd>
       <dt>Distance</dt><dd>${b.km ? nb(b.km) + ' km' : '–'}</dd>
       <dt>Consommation</dt><dd>${b.conso ? (b.estime ? '≈ ' : '') + fixe(b.conso, 1) + ' L/100 km' : '–'}</dd>
-      <dt>Coût aux 100 km</dt><dd>${b.cout100 ? euros(b.cout100) : '–'}</dd>
+      <dt>Carburant aux 100 km</dt><dd>${b.cout100 ? euros(b.cout100) : '–'}</dd>
       <dt>Prix moyen du litre</dt><dd>${b.prixLitre ? euros(b.prixLitre, 3) : '–'}</dd>
-    </dl>
-    ${entretiens(b.periode) ? `<p class="detail">Entretiens : ${h(entretiens(b.periode))}</p>` : ''}
-    ${garage(b.periode) ? `<p class="detail">Autres entretiens payés : ${euros(garage(b.periode))}</p>` : ''}
+    </dl>` : ''}
+    ${entretiens(p) ? `<p class="detail">Entretiens : ${h(entretiens(p))}</p>` : ''}
   </section>`;
+  };
+  const cartes = P.map(carte).join('');
   app.innerHTML = `${entete('Bilan')}
     <div class="puces"><button class="puce${par === 'mois' ? ' active' : ''}" data-par="mois">Par mois</button><button class="puce${par === 'annee' ? ' active' : ''}" data-par="annee">Par année</button></div>
-    ${B.length ? B.map(carte).join('') : '<p class="vide">Le bilan apparaît après le premier plein.</p>'}
-    <p class="aide">La consommation se calcule d'un plein à l'autre (réservoir rempli à chaque fois) : il faut le kilométrage de chaque plein. « ≈ » : des pleins sans litres notés, estimés d'après leur prix et le prix moyen du litre.</p>`;
+    ${cartes || '<p class="vide">Le bilan apparaît après la première saisie.</p>'}
+    <p class="aide">Le coût compte les prix notés (pleins, entretiens, autres frais) et l'assurance du profil de la moto, répartie jour par jour${m.assurances?.length ? '' : ` (<a href="#/moto/${encodeURIComponent(m.id)}">ajoute-la dans le profil</a>)`}. La consommation se calcule d'un plein à l'autre (réservoir rempli à chaque fois). « ≈ » : des pleins sans litres notés, estimés d'après leur prix et le prix moyen du litre.</p>`;
 }
 
 /* ---------- réglages ---------- */
@@ -380,12 +394,18 @@ function profilMoto(arg) {
       ${champ('annee', 'Année', '', 'inputmode="numeric" maxlength="4" placeholder="ex. 2019"')}
       ${champ('immat', 'Immatriculation', '(facultatif)', 'maxlength="20" autocapitalize="characters" placeholder="AB-123-CD"')}
       ${champ('vin', 'Numéro de série (VIN)', '(facultatif)', 'maxlength="20" autocapitalize="characters" spellcheck="false"')}
+      <fieldset class="assurance"><legend>Assurance <span class="facultatif">(pour le coût de la moto)</span></legend>
+        <div class="tarifs">${(m.assurances?.length ? m.assurances : [{}]).map(ligneTarif).join('')}</div>
+        <button class="lien" type="button" data-action="tarif">+ Le prix a changé : ajouter un tarif</button>
+      </fieldset>
       <button class="principal" type="submit">${nouvelle ? 'Ajouter la moto' : 'Enregistrer'}</button>
       ${!nouvelle && M.length > 1 ? (n ? `<p class="aide">Pour supprimer cette moto, supprime d'abord ses ${n} lignes de l'historique.</p>` : '<button class="secondaire" type="button" data-action="suppr-moto">Supprimer cette moto</button>') : ''}
     </form>
     ${ligneSync()}`;
   const f = $('form');
   if (nouvelle) setTimeout(() => f.nom.focus(), 50);
+  f.querySelector('[data-action=tarif]').addEventListener('click', () => f.querySelector('.tarifs').insertAdjacentHTML('beforeend', ligneTarif({})));
+  f.addEventListener('click', ev => { const x = ev.target.closest('[data-action=retirer-tarif]'); if (x) x.closest('.tarif').remove(); });
   f.photo?.addEventListener('change', async () => {
     const fichier = f.photo.files[0];
     if (!fichier) return;
@@ -401,6 +421,8 @@ function profilMoto(arg) {
     const val = k => f[k].value.trim();
     const moto = { id: nouvelle ? nouvelId(val('nom'), M) : m.id, nom: val('nom') || 'Ma moto' };
     for (const k of ['modele', 'annee', 'immat', 'vin']) moto[k] = val(k);
+    moto.assurances = [...f.querySelectorAll('.tarif')].map(t => ({ montant: lireNombre(t.querySelector('[name=montant]').value), par: t.querySelector('[name=par]').value, depuis: t.querySelector('[name=depuis]').value }))
+      .filter(t => t.montant > 0 && t.depuis).sort((a, b) => a.depuis.localeCompare(b.depuis));
     S.faire({ op: 'moto', moto });
     if (nouvelle) S.setMoto(moto.id);
     toast(nouvelle ? `${moto.nom} ajoutée et affichée` : 'Moto enregistrée');
@@ -411,6 +433,14 @@ function profilMoto(arg) {
     S.faire({ op: 'moto-suppr', id: m.id }); toast('Moto supprimée'); retour('#/motos');
   });
 }
+
+// Un tarif d'assurance : montant, par mois ou par an, depuis quelle date.
+const ligneTarif = t => `<div class="tarif">
+  <label>Montant (€)<input name="montant" inputmode="decimal" value="${t.montant != null ? h(String(t.montant).replace('.', ',')) : ''}" placeholder="ex. 35"></label>
+  <label>par<select name="par"><option value="mois"${t.par !== 'an' ? ' selected' : ''}>mois</option><option value="an"${t.par === 'an' ? ' selected' : ''}>an</option></select></label>
+  <label>depuis le<input name="depuis" type="date" value="${h(t.depuis ?? '')}"></label>
+  <button class="bouton-icone" type="button" data-action="retirer-tarif" aria-label="Retirer ce tarif">${ICONES.suppr}</button>
+</div>`;
 
 /** Une photo choisie, réduite à 1000 px de côté au plus, en JPEG (adresse data:). */
 async function reduire(fichier) {
@@ -426,7 +456,7 @@ async function reduire(fichier) {
 const optionsFiche = { pleins: true, prix: false, notes: true };
 function fiche() {
   const m = S.moto(), E = S.entrees(), o = optionsFiche;
-  const tri = [...E].sort((a, b) => b.date.localeCompare(a.date)), entretiens = tri.filter(e => e.type !== 'plein');
+  const tri = [...E].sort((a, b) => b.date.localeCompare(a.date)), entretiens = tri.filter(estEntretien);
   const dateLongue = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   const dateCourte = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR');
   const compteur = dernierKm(E), debut = tri.at(-1)?.date;
@@ -434,7 +464,7 @@ function fiche() {
   const note = e => (TYPES[e.type].libre ? '' : e.note);
   const bc = bilanCarburant(E);
   // Derniers entretiens : pour un autre entretien, ce qui a été fait (sans la précision entre parenthèses de la fin).
-  const dernieres = [...ENTRETIENS, ...LIBRES.filter(t => t !== 'autre')].map(t => [t, tri.find(e => e.type === t)]).filter(([, d]) => d); // ici, un nettoyage ne compte pas comme graissage
+  const dernieres = [...ENTRETIENS, ...LIBRES.filter(t => t !== 'autre' && t !== 'frais')].map(t => [t, tri.find(e => e.type === t)]).filter(([, d]) => d); // ici, un nettoyage ne compte pas comme graissage
   const ligne = e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td>${h(operation(e))}${e.garage ? ' <span class="tampon">Garage</span>' : ''}${o.notes && note(e) ? `<br><small>${h(note(e))}</small>` : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`;
   const ident = [m.modele || m.nom, m.annee].filter(Boolean).join(' · ');
   app.innerHTML = `${entete('Carnet pour un acheteur')}

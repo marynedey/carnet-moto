@@ -200,3 +200,26 @@ test('tableau de bord : relevés, km par jour, chiffres de l’année, statut', 
   assert.equal(statut({ derniere: {}, aFaire: false, part: 0.8 }), 'bientot');
   assert.equal(statut({ derniere: {}, aFaire: false, part: 0.2 }), 'ok');
 });
+
+test('ce que coûte la moto : assurance répartie, postes, coût au km', async () => {
+  const { coutAssurance, couts, periodes, bornes, estEntretien } = await import('../js/carnet.js');
+  assert.deepEqual(bornes('2026-02'), ['2026-02-01', '2026-02-28']);
+  const T = [{ depuis: '2026-01-01', montant: 365, par: 'an' }, { depuis: '2026-07-01', montant: 36.5, par: 'mois' }];
+  assert.equal(coutAssurance(T, '2026-01-01', '2026-01-31'), 31);       // 1 € par jour
+  assert.equal(coutAssurance(T, '2026-07-01', '2026-07-10'), 12);       // 36,5 × 12 / 365 = 1,2 € par jour
+  assert.equal(coutAssurance(T, '2025-12-01', '2025-12-31'), 0);        // avant le contrat
+  assert.equal(coutAssurance([], '2026-01-01', '2026-12-31'), 0);
+  const moto = { id: 'moto', assurances: [{ depuis: '2026-01-01', montant: 365, par: 'an' }] };
+  const e = [
+    { date: '2026-03-01', type: 'plein', km: 1000, prix: 20, note: '' },
+    { date: '2026-03-10', type: 'moteur', km: null, prix: 120, note: 'Vidange', garage: true },
+    { date: '2026-03-15', type: 'frais', km: null, prix: 60, note: 'Contrôle technique' },
+    { date: '2026-03-31', type: 'plein', km: 1500, prix: 20, note: '' },
+  ];
+  assert.equal(estEntretien(e[2]), false);
+  const c = couts(e, moto, '2026-03', '2026-12-17');
+  assert.deepEqual({ ...c, parKm: Math.round(c.parKm * 1000) / 1000 }, { carburant: 40, entretiens: 120, assurance: 31, frais: 60, total: 251, km: 500, parKm: 0.502 });
+  assert.equal(couts(e, moto, '2026', '2026-04-10').assurance, 100); // l'assurance s'arrête à aujourd'hui
+  assert.deepEqual(periodes(e, moto, 'mois', '2026-04-10'), ['2026-04', '2026-03', '2026-02', '2026-01']);
+  assert.deepEqual(periodes(e, moto, 'annee', '2026-04-10'), ['2026']);
+});

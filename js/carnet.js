@@ -9,7 +9,7 @@
 // Catégories (filtres de l'historique, carnet pour un acheteur).
 export const CATEGORIES = {
   carburant: 'Pleins', chaine: 'Chaîne', pneus: 'Pneus', freins: 'Freins', moteur: 'Moteur', suspension: 'Fourche et suspension',
-  electricite: 'Électricité', revision: 'Révision', autre: 'Autre',
+  electricite: 'Électricité', revision: 'Révision', autre: 'Autre', frais: 'Frais',
 };
 export const TYPES = {
   graissage: { id: 'graissage', nom: 'Graissage', long: 'Chaîne graissée', titre: 'Graissage de la chaîne', categorie: 'chaine' },
@@ -18,12 +18,17 @@ export const TYPES = {
   plein: { id: 'plein', nom: 'Plein', long: "Plein d'essence", titre: "Plein d'essence", categorie: 'carburant' },
 };
 // Les autres entretiens (garage, réparations…) : le type est la catégorie, la note dit ce qui a été fait ; pas de rappel.
-export const LIBRES = ['chaine', 'pneus', 'freins', 'moteur', 'suspension', 'electricite', 'revision', 'autre'];
+export const LIBRES = ['chaine', 'pneus', 'freins', 'moteur', 'suspension', 'electricite', 'revision', 'autre', 'frais'];
 const EXEMPLES = {
   chaine: 'tension, kit chaîne…', pneus: 'pneu arrière changé…', freins: 'plaquettes, liquide de frein…', moteur: 'vidange, filtre à air, bougies…',
   suspension: 'joints spi, huile de fourche…', electricite: 'batterie, ampoule…', revision: 'révision des 24 000 km…', autre: '',
+  frais: 'contrôle technique, carte grise, antivol…',
 };
 for (const id of LIBRES) TYPES[id] = { id, nom: CATEGORIES[id], long: CATEGORIES[id], titre: 'Autre entretien', categorie: id, libre: true, exemple: EXEMPLES[id] };
+// « Frais » : une dépense qui n'est pas un entretien (comptée dans le coût de la moto, pas dans le carnet d'entretien).
+Object.assign(TYPES.frais, { nom: 'Autres frais', long: 'Autres frais', titre: 'Frais', frais: true });
+/** Un entretien (pas un plein, pas un frais). */
+export const estEntretien = e => e.type !== 'plein' && Boolean(TYPES[e.type]) && !TYPES[e.type].frais;
 /** Ce qu'on affiche d'une ligne : pour un autre entretien, ce qui a été fait. */
 export const libelle = e => (TYPES[e.type].libre && e.note ? e.note : TYPES[e.type].long);
 export const ENTRETIENS = ['graissage', 'nettoyage', 'pression'];
@@ -305,7 +310,7 @@ export function chiffresAnnee(entrees, annee) {
   const lignes = entrees.filter(e => e.date.startsWith(annee) && TYPES[e.type]);
   return {
     km: dans.length && avant ? dans[dans.length - 1].km - avant.km : 0,
-    entretiens: lignes.filter(e => e.type !== 'plein').length,
+    entretiens: lignes.filter(estEntretien).length,
     garage: new Set(lignes.filter(e => e.garage).map(e => e.date)).size,
     carburant: lignes.filter(e => e.type === 'plein').reduce((s, e) => s + (e.prix ?? 0), 0),
   };
@@ -313,3 +318,58 @@ export function chiffresAnnee(entrees, annee) {
 
 /** État d'un rappel pour son étiquette : « retard » (à faire), « bientot » (75 % de l'intervalle), « ok ». */
 export const statut = st => (!st.derniere || st.aFaire ? 'retard' : st.part >= 0.75 ? 'bientot' : 'ok');
+
+/* ---------- ce que coûte la moto ---------- */
+
+/** Premier et dernier jour d'une période « 2026 » ou « 2026-05 ». */
+export function bornes(periode) {
+  if (periode.length === 4) return [`${periode}-01-01`, `${periode}-12-31`];
+  const [a, m] = periode.split('-').map(Number), fin = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return [`${periode}-01`, `${periode}-${String(fin).padStart(2, '0')}`];
+}
+
+/**
+ * L'assurance entre deux dates (incluses), répartie jour par jour. Tarifs : [{ depuis, montant, par: 'mois' | 'an' }] ;
+ * un tarif vaut jusqu'au suivant.
+ */
+export function coutAssurance(tarifs = [], debut, fin) {
+  const T = tarifs.filter(t => t.depuis && t.montant > 0).sort((a, b) => a.depuis.localeCompare(b.depuis));
+  let total = 0;
+  T.forEach((t, i) => {
+    const de = Math.max(jourNum(t.depuis), jourNum(debut)), a = Math.min(i + 1 < T.length ? jourNum(T[i + 1].depuis) - 1 : Infinity, jourNum(fin));
+    if (a >= de) total += (a - de + 1) * (t.par === 'mois' ? t.montant * 12 : t.montant) / 365;
+  });
+  return Math.round(total * 100) / 100;
+}
+
+/** Km parcourus dans une période (relevés du compteur). */
+export function kmPeriode(entrees, periode) {
+  const R = relevesKm(entrees), dans = R.filter(r => r.date.startsWith(periode));
+  const avant = R.filter(r => r.date < periode).pop() ?? dans[0];
+  return dans.length && avant ? dans[dans.length - 1].km - avant.km : 0;
+}
+
+/** Ce qu'a coûté la moto dans une période (jusqu'à `jour` pour l'assurance) : par poste, total, et par km. */
+export function couts(entrees, moto, periode, jour = aujourdhui()) {
+  const [debut, finP] = bornes(periode), fin = finP < jour ? finP : jour;
+  const L = entrees.filter(e => e.date.startsWith(periode) && TYPES[e.type] && e.prix != null);
+  const somme = f => Math.round(L.filter(f).reduce((s, e) => s + e.prix, 0) * 100) / 100;
+  const c = {
+    carburant: somme(e => e.type === 'plein'),
+    entretiens: somme(estEntretien),
+    assurance: debut <= fin ? coutAssurance(moto?.assurances, debut, fin) : 0,
+    frais: somme(e => TYPES[e.type].frais),
+  };
+  const total = Math.round((c.carburant + c.entretiens + c.assurance + c.frais) * 100) / 100, km = kmPeriode(entrees, periode);
+  return { ...c, total, km, parKm: km > 0 ? total / km : null };
+}
+
+/** Les périodes (mois ou années) du carnet, de la plus récente à la plus ancienne, jusqu'à `jour`. */
+export function periodes(entrees, moto, par = 'mois', jour = aujourdhui()) {
+  const dates = [...entrees.filter(e => TYPES[e.type]).map(e => e.date), ...(moto?.assurances ?? []).map(t => t.depuis).filter(Boolean)].sort();
+  if (!dates.length) return [];
+  const out = [];
+  if (par === 'annee') for (let a = +dates[0].slice(0, 4); a <= +jour.slice(0, 4); a++) out.push(String(a));
+  else for (let [a, m] = dates[0].slice(0, 7).split('-').map(Number); `${a}-${String(m).padStart(2, '0')}` <= jour.slice(0, 7); m === 12 ? (a++, m = 1) : m++) out.push(`${a}-${String(m).padStart(2, '0')}`);
+  return out.reverse();
+}

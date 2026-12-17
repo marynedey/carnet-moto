@@ -127,7 +127,7 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.getByText('Dans 14 jours ou 500 km').waitFor();
 
     // Autre entretien : une catégorie, la note est obligatoire et sert de titre dans l'historique.
-    await page.click('text=Autre entretien : pneus');
+    await page.click('text=Autre entretien ou frais');
     await page.locator('.categories label', { hasText: 'Fourche et suspension' }).click();
     await page.fill('input[name=km]', '12260');
     await page.fill('input[name=prix]', '180');
@@ -157,9 +157,31 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.locator('.puce', { hasText: 'Fourche et suspension' }).click();
     assert.equal(await page.locator('.entree').count(), 1);
 
+    // Ce que coûte la moto : un frais (contrôle technique) et l'assurance du profil.
+    await page.goto(base + '#/'); await page.click('text=Autre entretien ou frais');
+    await page.locator('.categories label', { hasText: 'Frais' }).click();
+    await page.fill('input[name=prix]', '60');
+    await page.fill('input[name=note]', 'Contrôle technique');
+    await page.click('text=Enregistrer');
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.match(gh.texte, /;frais;\d+;;60;Contrôle technique/);
+    await page.goto(base + '#/moto/moto');
+    await page.fill('.tarif input[name=montant]', '365');
+    await page.selectOption('.tarif select[name=par]', 'an');
+    await page.fill('.tarif input[name=depuis]', `${new Date().getFullYear()}-01-01`);
+    await page.click('text=Enregistrer');
+    await page.getByText('Enregistré dans carnet.csv').or(page.getByRole('heading', { name: 'Ma moto' })).first().waitFor();
+    await page.waitForFunction(() => !document.querySelector('.sync')?.textContent.includes('Enregistrement'));
+    assert.match(gh.fichiers['motos.json'].texte, /"assurances": \[\s*\{\s*"montant": 365,\s*"par": "an"/);
+    await page.goto(base + '#/bilan');
+    await page.locator('.postes', { hasText: 'Assurance' }).first().waitFor();
+    await page.locator('.postes', { hasText: 'Autres frais' }).first().waitFor();
+    await photo('9-couts');
+
     // Carnet pour un acheteur : entretiens, catégorie, pas de prix par défaut.
     await page.goto(base + '#/fiche');
     await page.locator('.feuille').getByText('Fourche et suspension : Joints spi de fourche').waitFor();
+    assert.equal(await page.locator('.feuille').getByText('Contrôle technique').count(), 0); // un frais n'est pas un entretien
     assert.equal(await page.locator('.dernieres strong', { hasText: 'Joints spi de fourche' }).count(), 1);
     assert.equal(await page.locator('.feuille').getByText('180').count(), 0);
     await page.getByText('Prix payés').click();
@@ -191,7 +213,7 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.goto(base + '#/motos');
     await page.locator('.moto button', { hasText: 'Ma moto' }).click();
     await page.getByRole('heading', { name: 'Historique' }).waitFor(); // choisir une moto ramène d'où l'on vient
-    assert.equal(await page.locator('.entree').count(), 7);
+    assert.equal(await page.locator('.entree').count(), 8);
 
     // Suppression d'une ligne.
     await page.goto(base + '#/historique');

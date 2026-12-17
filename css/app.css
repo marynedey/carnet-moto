@@ -215,3 +215,23 @@ textarea { font-size: 15px; font-family: ui-monospace, monospace; }
   .tableau { grid-template-columns: 1fr 1fr; align-items: start; }
   .tableau .km-carte { grid-row: span 2; }
 }
+
+/* ce que coûte la moto */
+.cout-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0; }
+.cout-total strong { font-size: 26px; font-variant-numeric: tabular-nums; }
+.cout-total span { color: var(--doux); }
+.postes { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; }
+.postes li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.postes .montant { font-variant-numeric: tabular-nums; font-weight: 600; }
+.postes .barre { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--piste); overflow: hidden; }
+.postes .barre i { display: block; height: 100%; border-radius: 3px; background: var(--rouge); }
+.periode-bilan h3 { margin: 8px 0 0; font-size: 15px; color: var(--doux); font-weight: 600; }
+.couts h2 + .cout-total { margin-top: -2px; }
+.assurance { border: 1px solid var(--trait); border-radius: 10px; padding: 10px 12px 12px; margin: 0; display: grid; gap: 10px; }
+.assurance legend { color: var(--doux); padding: 0 4px; }
+.tarif { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--trait); }
+.tarif label:nth-of-type(3) { grid-column: 1 / 3; }
+.tarif .bouton-icone { grid-column: 3; grid-row: 1; }
+.tarif label { font-size: 13px; }
+.tarif input, .tarif select { font-size: 16px; padding: 10px; }
+.assurance .lien { justify-self: start; min-height: 40px; }
