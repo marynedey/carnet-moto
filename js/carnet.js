@@ -4,7 +4,8 @@
 //   2026-12-16;plein;12450;12,5;24,30;
 //   2026-12-10;graissage;12100;;;
 // Colonnes en plus, seulement si elles servent : « garage » (oui = fait par un garage), « moto » (plusieurs motos :
-// vide = la première moto de motos.json).
+// vide = la première moto de motos.json), « facture » (nom du fichier de la facture dans le dossier du NAS).
+// Une colonne inconnue (venue d'une version plus récente) est gardée telle quelle à l'écriture.
 
 // Catégories (filtres de l'historique, carnet pour un acheteur).
 export const CATEGORIES = {
@@ -97,7 +98,8 @@ export function lireCarnet(texte) {
   const tete = decouper(lignes[0], ';').map(c => c.toLowerCase());
   const col = nom => tete.indexOf(nom);
   const debut = col('date') >= 0 ? 1 : 0;
-  const idx = debut ? { date: col('date'), type: col('type'), km: col('km'), litres: col('litres'), prix: col('prix'), note: col('note'), garage: col('garage'), moto: col('moto') } : { date: 0, type: 1, km: 2, litres: 3, prix: 4, note: 5, garage: -1, moto: -1 };
+  const idx = debut ? { date: col('date'), type: col('type'), km: col('km'), litres: col('litres'), prix: col('prix'), note: col('note'), garage: col('garage'), moto: col('moto'), facture: col('facture') } : { date: 0, type: 1, km: 2, litres: 3, prix: 4, note: 5, garage: -1, moto: -1, facture: -1 };
+  const connues = new Set(Object.values(idx)), autres = debut ? tete.map((nom, i) => [nom, i]).filter(([nom, i]) => nom && !connues.has(i)) : [];
   const out = [];
   for (const l of lignes.slice(debut)) {
     const c = decouper(l, ';'), date = lireDate(c[idx.date]), type = (c[idx.type] ?? '').toLowerCase();
@@ -105,6 +107,8 @@ export function lireCarnet(texte) {
     const e = { date, type, km: lireNombre(c[idx.km]), litres: lireNombre(c[idx.litres]), prix: lireNombre(c[idx.prix]), note: idx.note >= 0 ? c[idx.note] ?? '' : '' };
     if (idx.moto >= 0 && c[idx.moto]) e.moto = c[idx.moto];
     if (idx.garage >= 0 && /^(oui|o|x|1|vrai|true|garage)$/i.test(c[idx.garage] ?? '')) e.garage = true;
+    if (idx.facture >= 0 && c[idx.facture]?.trim()) e.facture = c[idx.facture].trim();
+    for (const [nom, i] of autres) if (c[i]) (e.autres ??= {})[nom] = c[i];
     out.push(e);
   }
   return out;
@@ -113,15 +117,17 @@ export function lireCarnet(texte) {
 /** Trie par date (l'ordre d'écriture est gardé pour un même jour) et écrit le CSV. */
 export function ecrireCarnet(entrees) {
   const triees = entrees.map((e, i) => [e, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(([e]) => e);
-  // Les colonnes « garage » et « moto » n'apparaissent que si elles servent.
-  const garage = triees.some(e => e.garage), motos = triees.some(e => e.moto);
-  const entete = ENTETE + (garage ? ';garage' : '') + (motos ? ';moto' : '');
+  // Les colonnes « garage », « moto » et « facture » n'apparaissent que si elles servent ; puis les colonnes inconnues gardées.
+  const garage = triees.some(e => e.garage), motos = triees.some(e => e.moto), factures = triees.some(e => e.facture);
+  const autres = [...new Set(triees.flatMap(e => Object.keys(e.autres ?? {})))];
+  const entete = ENTETE + (garage ? ';garage' : '') + (motos ? ';moto' : '') + (factures ? ';facture' : '') + autres.map(a => ';' + echapper(a)).join('');
   return [entete, ...triees.map(e => [e.date, e.type, e.km == null ? '' : String(Math.round(e.km)), ecrireNombre(e.litres), ecrireNombre(e.prix), echapper(e.note ?? ''),
-    ...(garage ? [e.garage ? 'oui' : ''] : []), ...(motos ? [echapper(e.moto ?? '')] : [])].join(';'))].join('\n') + '\n';
+    ...(garage ? [e.garage ? 'oui' : ''] : []), ...(motos ? [echapper(e.moto ?? '')] : []), ...(factures ? [echapper(e.facture ?? '')] : []),
+    ...autres.map(a => echapper(e.autres?.[a] ?? ''))].join(';'))].join('\n') + '\n';
 }
 
 /** Identité d'une ligne (pour la supprimer ou éviter un doublon). */
-export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|') + (e.moto ? '|' + e.moto : '') + (e.garage ? '|garage' : '');
+export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|') + (e.moto ? '|' + e.moto : '') + (e.garage ? '|garage' : '') + (e.facture ? '|f:' + e.facture : '');
 
 /** Applique des opérations en attente : { op: 'ajout', entree }, { op: 'suppr', cle }, { op: 'modif', cle, entree }, { op: 'import', entrees }. */
 export function appliquer(entrees, ops) {
@@ -129,7 +135,7 @@ export function appliquer(entrees, ops) {
   for (const o of ops) {
     if (o.op === 'ajout') res.push(o.entree);
     else if (o.op === 'suppr') { const i = res.findIndex(e => cle(e) === o.cle); if (i >= 0) res.splice(i, 1); }
-    else if (o.op === 'modif') { const i = res.findIndex(e => cle(e) === o.cle); if (i >= 0) res[i] = o.entree; } // ligne supprimée ailleurs : rien
+    else if (o.op === 'modif') { const i = res.findIndex(e => cle(e) === o.cle); if (i >= 0) res[i] = res[i].autres && !o.entree.autres ? { ...o.entree, autres: res[i].autres } : o.entree; } // ligne supprimée ailleurs : rien ; les colonnes inconnues restent
     else if (o.op === 'import') { const deja = new Set(res.map(cle)); res.push(...o.entrees.filter(e => !deja.has(cle(e)))); }
   }
   return res;
@@ -384,4 +390,10 @@ export function periodes(entrees, moto, par = 'mois', jour = aujourdhui()) {
   if (par === 'annee') for (let a = +dates[0].slice(0, 4); a <= +jour.slice(0, 4); a++) out.push(String(a));
   else for (let [a, m] = dates[0].slice(0, 7).split('-').map(Number); `${a}-${String(m).padStart(2, '0')}` <= jour.slice(0, 7); m === 12 ? (a++, m = 1) : m++) out.push(`${a}-${String(m).padStart(2, '0')}`);
   return out.reverse();
+}
+
+/** Adresse d'une facture : le dossier réglé (NAS) + le nom du fichier (chaque partie du chemin encodée). */
+export function adresseFacture(dossier, nom) {
+  const base = dossier.endsWith('/') ? dossier : dossier + '/';
+  return new URL(nom.split('/').map(encodeURIComponent).join('/'), base).href;
 }

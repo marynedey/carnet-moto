@@ -1,6 +1,6 @@
 // Service worker : met l'application en cache pour l'ouvrir hors ligne.
 // Le carnet lui-même est gardé par l'app (localStorage) et envoyé sur GitHub dès que possible.
-const VERSION = 'cm-app-1.8.0'; // = VERSION de js/app.js
+const VERSION = 'cm-app-1.9.0'; // = VERSION de js/app.js
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/carnet.js', 'js/github.js', 'js/stockage.js', 'js/tableau.js',

@@ -223,6 +223,31 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.getByText('Enregistré dans carnet.csv').waitFor();
     assert.doesNotMatch(gh.texte, /pression/);
 
+    // Factures sur le NAS : le nom du fichier sur la ligne ; « Ouvrir la facture » l'ouvre si le NAS répond, sinon donne le nom.
+    await page.goto(base + '#/reglages');
+    await page.fill('input[name=dossier]', 'https://nas.test/Factures/');
+    await page.click('text=Enregistrer l\'adresse');
+    await page.goto(base + '#/historique');
+    await page.locator('.entree a', { hasText: 'Contrôle technique' }).click();
+    await page.getByRole('heading', { name: 'Modifier' }).waitFor();
+    await page.fill('input[name=facture]', '2026 CT.pdf');
+    await page.click('text=Enregistrer');
+    await page.getByText('Enregistré dans carnet.csv').waitFor();
+    assert.match(gh.texte, /;frais;\d+;;60;Contrôle technique;[^\n]*;2026 CT\.pdf\n/);
+    await page.locator('.entree a', { hasText: 'Contrôle technique' }).locator('.a-facture').waitFor();
+    let nasRepond = true;
+    await page.context().route('https://nas.test/**', r => (nasRepond ? r.fulfill({ status: 401, body: '' }) : r.abort('connectionrefused')));
+    await page.locator('.entree a', { hasText: 'Contrôle technique' }).click();
+    const [ongletFacture] = await Promise.all([page.context().waitForEvent('page'), page.click('text=Ouvrir la facture')]);
+    await ongletFacture.waitForURL('https://nas.test/Factures/2026%20CT.pdf');
+    await ongletFacture.close();
+    nasRepond = false;
+    await page.click('text=Ouvrir la facture');
+    await page.locator('dialog', { hasText: "Pas d'accès au NAS" }).getByText('2026 CT.pdf').waitFor();
+    await page.click('dialog >> text=Fermer');
+    await page.locator('dialog').waitFor({ state: 'detached' });
+    await page.goto(base + '#/historique');
+
     // Date d'achat : enregistrée dans le profil ; dans l'historique, un repère puis les lignes des propriétaires précédents.
     const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     await page.goto(base + '#/moto/moto');

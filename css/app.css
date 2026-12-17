@@ -397,3 +397,18 @@ a.sync { color: var(--retard); }
 .entree.ancien .nom { font-weight: 500; }
 .detail.proprio { font-size: .875rem; font-style: italic; }
 .feuille tr.jalon td { padding-top: 10px; color: var(--papier-doux); font-weight: 600; border-bottom: 1px solid var(--papier-encre); }
+
+/* ---------- factures ---------- */
+.cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.a-facture { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--doux); }
+.a-facture svg { width: 18px; height: 18px; }
+.feuille-facture {
+  width: min(420px, calc(100% - 32px)); margin: auto; padding: 20px var(--marge) 16px; border: 0; border-radius: 18px;
+  background: var(--carte); color: var(--encre);
+}
+.feuille-facture::backdrop { background: rgba(0, 0, 0, .45); }
+.feuille-facture h2 { margin-bottom: 8px; }
+.feuille-facture p { margin: 0 0 10px; color: var(--doux); }
+.feuille-facture .nom-facture { color: var(--encre); font-weight: 600; overflow-wrap: anywhere; padding: 10px 12px; border-radius: var(--rayon-petit); background: var(--champ); }
+.feuille-facture .boutons { display: grid; gap: 8px; margin-top: 14px; }
+.feuille-facture .secondaire { background: var(--champ); }

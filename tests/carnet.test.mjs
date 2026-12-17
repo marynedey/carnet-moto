@@ -247,3 +247,27 @@ test("date d'achat : ce qui est avant appartient aux propriétaires précédents
   assert.deepEqual(periodes(e, moto, 'mois', '2026-05-31'), ['2026-05', '2026-04']);
   assert.equal(couts(e, { id: 'x' }, '2026', '2026-05-31').entretiens, 180); // sans date d'achat : tout compte
 });
+
+test('facture (nom du fichier sur le NAS) et colonnes inconnues gardées', async () => {
+  const { lireCarnet, ecrireCarnet, appliquer, cle } = await import('../js/carnet.js');
+  const texte = 'date;type;km;litres;prix;note;garage;facture;atelier\n2025-09-02;pneus;17100;;95;Pneu avant;oui;2025-09-02 Garage Dupont.pdf;Dupont\n2026-05-07;plein;20000;9;18;;;;\n';
+  const E = lireCarnet(texte);
+  assert.equal(E[0].facture, '2025-09-02 Garage Dupont.pdf');
+  assert.deepEqual(E[0].autres, { atelier: 'Dupont' });
+  assert.equal(E[1].facture, undefined);
+  assert.equal(ecrireCarnet(E), texte); // relu puis réécrit : identique
+  // Modifier une ligne garde ses colonnes inconnues ; changer la facture change la clé.
+  const modif = appliquer(E, [{ op: 'modif', cle: cle(E[0]), entree: { ...E[0], autres: undefined, facture: 'pneu.pdf' } }]);
+  assert.equal(modif[0].facture, 'pneu.pdf');
+  assert.deepEqual(modif[0].autres, { atelier: 'Dupont' });
+  assert.notEqual(cle(modif[0]), cle(E[0]));
+  // Sans facture nulle part : pas de colonne.
+  assert.equal(ecrireCarnet([E[1]]).split('\n')[0], 'date;type;km;litres;prix;note');
+});
+
+test("adresse d'une facture sur le NAS", async () => {
+  const { adresseFacture } = await import('../js/carnet.js');
+  assert.equal(adresseFacture('https://nas.local:5006/Factures', '2026-05-07 Garage.pdf'), 'https://nas.local:5006/Factures/2026-05-07%20Garage.pdf');
+  assert.equal(adresseFacture('https://nas.local:5006/Factures/', '2025/pneu #2.pdf'), 'https://nas.local:5006/Factures/2025/pneu%20%232.pdf');
+  assert.throws(() => adresseFacture('pas une adresse', 'x.pdf'));
+});

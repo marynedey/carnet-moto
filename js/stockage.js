@@ -15,6 +15,9 @@ export const setConfig = c => ecrire('cm.config', c);
 export const configure = () => Boolean(config().jeton && config().depot);
 export const reglages = () => { const r = lire('cm.reglages', {}); return Object.fromEntries(Object.entries(REGLAGES_DEFAUT).map(([k, v]) => [k, { ...v, ...r[k] }])); };
 export const setReglages = r => ecrire('cm.reglages', r);
+/** Adresse du dossier des factures sur le NAS (gardée sur ce téléphone seulement, comme le jeton). */
+export const dossierFactures = () => lire('cm.factures', '');
+export const setDossierFactures = d => ecrire('cm.factures', d);
 
 const copie = () => lire('cm.carnet', { texte: '', sha: null });
 export const attente = () => [...lire('cm.attente', []), ...lire('cm.attente.motos', [])];

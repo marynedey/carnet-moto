@@ -9,12 +9,12 @@
 //   #/motos         mes motos : choisir celle qu'on regarde, en ajouter une
 //   #/moto/<id>     profil d'une moto (nom, modèle, année, immatriculation, n° de série) ; #/moto/nouvelle
 //   #/fiche         carnet d'entretien de la moto pour un acheteur (à enregistrer en PDF)
-import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, avantAchat, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
+import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, avantAchat, adresseFacture, libelle, etat, echeance, statut, relevesKm, chiffresAnnee, couts, periodes, estEntretien, dernierKm, bilanCarburant, lireNombre, aujourdhui, cle, lireHistorique, ecrireCarnet, motoPourEcrire, nouvelId } from './carnet.js';
 import * as S from './stockage.js';
 import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.8.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.9.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -37,6 +37,7 @@ const ICONES = {
   suppr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
   chevron: '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   cle: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="M10.5 12.5L20 3M16 7l3 3M14 9l2 2"/></svg>',
+  facture: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14.5 3v4.5H19M9 12h7M9 16h5"/></svg>',
   coche: '<svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   // onglets
   moto: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 18.5a8.5 8.5 0 1 1 14.8 0"/><path d="M12 14.5l3.6-4.6"/><circle cx="12" cy="14.5" r="1.3"/></svg>',
@@ -206,6 +207,8 @@ function noter(type, existante = null) {
       <div class="cases" data-pour="graissage pression libre"><label class="case" data-pour="graissage"><input type="checkbox" name="nettoyee"${nettoyee ? ' checked' : ''}> J'ai aussi nettoyé la chaîne${!existante && etat(E, 'nettoyage', S.reglages()).aFaire ? ' <span class="etiquette">Nettoyage à faire</span>' : ''}</label>
       <label class="case" data-pour="graissage pression libre"><input type="checkbox" name="garage"${v.garage ? ' checked' : ''}> Fait par le garage</label></div>
       <label><span data-pour-note>Note</span><input name="note" maxlength="200" value="${h(v.note ?? '')}"></label>
+      ${existante || t.libre ? `<label><span>Facture <span class="facultatif">(nom du fichier sur le NAS, facultatif)</span></span><input name="facture" maxlength="200" value="${h(v.facture ?? '')}" autocapitalize="off" spellcheck="false" placeholder="ex. 2026-05-07 Garage.pdf"></label>` : ''}
+      ${v.facture ? `<button class="secondaire" type="button" data-facture="${h(v.facture)}">${ICONES.facture}Ouvrir la facture</button>` : ''}
       <button class="principal" type="submit">Enregistrer</button>
     </form>
     ${ligneSync()}`;
@@ -231,6 +234,7 @@ function noter(type, existante = null) {
     const entree = { date: f.date.value || aujourdhui(), type: ty, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: lireNombre(f.prix.value), note: f.note.value.trim() };
     const m = motoPourEcrire(f.moto?.value ?? motoDeLaLigne, M); if (m) entree.moto = m;
     if (!plein && f.garage.checked) entree.garage = true;
+    if (f.facture?.value.trim()) entree.facture = f.facture.value.trim();
     if (entree.km != null) entree.km = Math.round(entree.km);
     if (plein && entree.litres == null && entree.prix == null) { toast('Indique au moins les litres ou le prix'); return; }
     if (libre && !entree.note) { toast('Écris ce qui a été fait'); return; }
@@ -276,7 +280,7 @@ function historique() {
     if (ancien) jalon = true;
     const libre = TYPES[e.type].libre; // la note dit ce qui a été fait : elle sert de titre, la catégorie passe dans le détail
     const detail = [libre ? CATEGORIES[e.type] : null, km(e.km), e.litres != null ? nb(e.litres, 2) + ' L' : null, e.prix != null ? euros(e.prix) : null, libre ? null : e.note || null].filter(Boolean).join(', ');
-    return `${titre ? (mois0 ? '</section>' : '') + titre + '<section class="groupe">' : ''}${repere}<div class="entree${ancien ? ' ancien' : ''}"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}${e.garage ? '<span class="tampon">Garage</span>' : ''}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span>${ancien ? '<span class="detail proprio">Propriétaire précédent</span>' : ''}</span></a>
+    return `${titre ? (mois0 ? '</section>' : '') + titre + '<section class="groupe">' : ''}${repere}<div class="entree${ancien ? ' ancien' : ''}"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}${e.garage ? '<span class="tampon">Garage</span>' : ''}${e.facture ? `<span class="a-facture" title="Facture">${ICONES.facture}<span class="cache">facture</span></span>` : ''}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span>${ancien ? '<span class="detail proprio">Propriétaire précédent</span>' : ''}</span></a>
       <button class="bouton-icone" data-suppr="${h(cle(e))}" aria-label="Supprimer la ligne du ${h(jourCourt(e.date))}">${ICONES.suppr}</button></div>`;
   }).join('');
   app.innerHTML = `${titreOnglet('Historique')}
@@ -350,6 +354,12 @@ function reglages() {
       <button class="principal" type="submit">Enregistrer et tester</button>
       <p class="aide" id="resultat">${e.erreur ? h(e.erreur) : e.derniere ? 'Dernier envoi : ' + new Date(e.derniere).toLocaleString('fr-FR') : ''}</p>
     </form>
+    <form class="formulaire" id="factures">
+      <h2>Factures</h2>
+      <p class="aide">Les factures restent sur ton NAS. Indique l'adresse du dossier qui les contient (de préférence en https) : le bouton « Ouvrir la facture » d'une ligne l'ouvre quand le NAS répond, sinon il te donne le nom du fichier. Cette adresse reste sur ce téléphone.</p>
+      <label>Dossier des factures<input name="dossier" type="url" inputmode="url" value="${h(S.dossierFactures())}" autocapitalize="off" spellcheck="false" placeholder="https://mon-nas.local:5006/Factures/"></label>
+      <button class="secondaire" type="submit">Enregistrer l'adresse</button>
+    </form>
     <form class="formulaire" id="intervalles">
       <h2>Rappels</h2>
       ${ENTRETIENS.map(intervalle).join('')}
@@ -371,6 +381,10 @@ function reglages() {
     res.textContent = 'Test…';
     try { await new GitHub(S.config()).repoInfo(); } catch (err) { res.textContent = err.message; return; }
     res.textContent = (await S.synchroniser()) ? 'Connexion réussie.' : S.etatSync.erreur;
+  });
+  $('#factures').addEventListener('submit', ev => {
+    ev.preventDefault();
+    S.setDossierFactures(ev.target.dossier.value.trim()); toast('Adresse des factures enregistrée');
   });
   $('#intervalles').addEventListener('submit', ev => {
     ev.preventDefault();
@@ -537,12 +551,50 @@ function fiche() {
   for (const c of app.querySelectorAll('[data-option]')) c.addEventListener('change', () => { o[c.dataset.option] = c.checked; const y = scrollY; fiche(); window.scrollTo(0, y); });
 }
 
+/* ---------- factures (sur le NAS) ---------- */
+
+/**
+ * Ouvre la facture si le NAS répond (on frappe à la porte du dossier, 4 s au plus) ; sinon (pas chez soi, NAS éteint,
+ * adresse en http refusée par le navigateur) : une fenêtre avec le nom du fichier, pour aller la chercher soi-même.
+ */
+async function ouvrirFacture(nom) {
+  const dossier = S.dossierFactures();
+  let adresse = null;
+  try { adresse = dossier ? adresseFacture(dossier, nom) : null; } catch { /* adresse mal écrite */ }
+  if (adresse) {
+    try {
+      await fetch(dossier, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      const w = window.open(adresse, '_blank'); // dans un nouvel onglet ; l'app reste ouverte derrière
+      if (w) { w.opener = null; return; }
+      location.href = adresse; return; // ouverture refusée : dans la même fenêtre
+    } catch { /* pas d'accès */ }
+  }
+  const d = document.createElement('dialog');
+  d.className = 'feuille-facture';
+  d.innerHTML = `<h2>${adresse ? 'Pas d\'accès au NAS' : 'Dossier des factures non réglé'}</h2>
+    <p>${adresse ? 'Le NAS ne répond pas d\'ici. Va chercher la facture toi-même :' : 'Indique l\'adresse du dossier des factures dans les Réglages. La facture s\'appelle :'}</p>
+    <p class="nom-facture">${h(nom)}</p>
+    <div class="boutons">
+      <button class="secondaire" data-copier>Copier le nom</button>
+      ${adresse ? `<a class="secondaire" href="${h(adresse)}" target="_blank" rel="noopener">Essayer quand même</a>` : '<a class="secondaire" href="#/reglages">Aller aux réglages</a>'}
+      <button class="principal" data-fermer>Fermer</button>
+    </div>`;
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', async ev => {
+    if (ev.target === d || ev.target.closest('[data-fermer], a')) d.close();
+    else if (ev.target.closest('[data-copier]')) { try { await navigator.clipboard.writeText(nom); toast('Nom copié'); } catch { toast('Copie impossible'); } }
+  });
+  d.showModal();
+}
+
 /* ---------- actions communes ---------- */
 
 app.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
   if (b.dataset.retour) retour(b.dataset.retour);
+  else if (b.dataset.facture) ouvrirFacture(b.dataset.facture);
   else if (b.dataset.action === 'sync') S.synchroniser();
   else if (b.dataset.filtre) { filtre = b.dataset.filtre; historique(); }
   else if (b.dataset.moto) { S.setMoto(b.dataset.moto); toast(`${S.moto().nom} affichée`); retour('#/'); }
