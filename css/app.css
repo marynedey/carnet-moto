@@ -93,6 +93,7 @@ textarea { font-size: 15px; font-family: ui-monospace, monospace; }
 .periode-bilan dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
 .periode-bilan dt { color: var(--doux); }
 .periode-bilan dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.periode-bilan dd small { display: block; color: var(--doux); font-size: 13px; }
 .periode-bilan h2 { color: var(--encre); font-size: 17px; }
 .exemples { color: var(--doux); font-size: 14px; padding-left: 18px; }
 

@@ -88,6 +88,8 @@ test('carburant : litres manquants estimés d’après le prix et le prix moyen 
   assert.equal(b.km, 800);
   assert.equal(b.litres, 30);    // 20 € à 2 €/L → 10 L estimés, deux fois
   assert.equal(b.estime, true);
+  assert.equal(b.litresNotes, 10);
+  assert.equal(b.pleinsAvecLitres, 1);
   assert.equal(b.conso, 2.5);    // (10 estimés + 10) L sur 800 km
   assert.equal(b.cout100, 5);    // 40 € sur 800 km
   assert.equal(b.prixLitre, 2);  // seulement le plein complet

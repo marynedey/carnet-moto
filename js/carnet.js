@@ -166,6 +166,7 @@ export function bilanCarburant(entrees, filtre = () => true) {
   const prixLitre = avecLesDeux.length ? avecLesDeux.reduce((s, e) => s + e.prix, 0) / avecLesDeux.reduce((s, e) => s + e.litres, 0) : null;
   return {
     pleins: dedans.length, litres, prix, km: dist,
+    litresNotes: dedans.reduce((s, e) => s + (e.litres ?? 0), 0), pleinsAvecLitres: dedans.filter(e => e.litres != null).length,
     estime: dedans.some(e => e.litres == null && litresDe(e) != null), // des litres viennent du prix
     conso: distL > 0 ? litresConso / distL * 100 : null, // L/100 km
     cout100: distP > 0 ? prixConso / distP * 100 : null,  // € pour 100 km

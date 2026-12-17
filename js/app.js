@@ -9,7 +9,7 @@ import { TYPES, ENTRETIENS, etat, dernierKm, bilanCarburant, bilansPar, lireNomb
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.1.0'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.1.1'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -139,6 +139,13 @@ function historique() {
 /* ---------- bilan ---------- */
 
 let par = 'mois';
+// « 42,1 L » si tous les pleins ont leurs litres ; sinon on dit combien sont notés et ce qui est estimé.
+function litresDetail(b) {
+  const notes = `${nb(b.litresNotes, 1)} L notés sur ${b.pleinsAvecLitres} plein${b.pleinsAvecLitres > 1 ? 's' : ''}`;
+  if (b.pleinsAvecLitres === b.pleins) return `${nb(b.litres, 1)} L`;
+  if (b.estime) return `≈ ${nb(b.litres, 1)} L<small>${b.pleinsAvecLitres ? notes + ', le reste' : 'tout'} estimé d'après le prix</small>`;
+  return b.pleinsAvecLitres ? notes : '–';
+}
 function bilan() {
   const E = S.entrees(), B = bilansPar(E, par);
   const entretiens = p => ENTRETIENS.map(t => [t, E.filter(e => e.type === t && e.date.startsWith(p)).length]).filter(([, n]) => n).map(([t, n]) => `${n} ${TYPES[t].nom.toLowerCase()}${n > 1 ? 's' : ''}`).join(' · ');
@@ -146,7 +153,8 @@ function bilan() {
     <h2>${h(par === 'mois' ? moisNom(b.periode) : b.periode)}</h2>
     <dl>
       <dt>Dépensé</dt><dd>${euros(b.prix)}</dd>
-      <dt>Litres</dt><dd>${b.estime ? '≈ ' : ''}${nb(b.litres, 1)} L · ${b.pleins} plein${b.pleins > 1 ? 's' : ''}</dd>
+      <dt>Pleins</dt><dd>${b.pleins}</dd>
+      <dt>Litres</dt><dd>${litresDetail(b)}</dd>
       <dt>Distance</dt><dd>${b.km ? nb(b.km) + ' km' : '–'}</dd>
       <dt>Consommation</dt><dd>${b.conso ? (b.estime ? '≈ ' : '') + fixe(b.conso, 1) + ' L/100 km' : '–'}</dd>
       <dt>Coût aux 100 km</dt><dd>${b.cout100 ? euros(b.cout100) : '–'}</dd>
