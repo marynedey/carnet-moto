@@ -181,13 +181,20 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
 
     // Carnet pour un acheteur : entretiens, catégorie, pas de prix par défaut.
     await page.goto(base + '#/fiche');
-    await page.locator('.feuille').getByText('Fourche et suspension : Joints spi de fourche').waitFor();
+    await page.locator('.feuille td', { hasText: 'Fourche et suspension' }).getByText('Joints spi de fourche').waitFor();
     assert.equal(await page.locator('.feuille').getByText('Contrôle technique').count(), 0); // un frais n'est pas un entretien
-    assert.equal(await page.locator('.dernieres strong', { hasText: 'Joints spi de fourche' }).count(), 1);
+    assert.equal(await page.locator('.dernieres li', { hasText: 'Fourche et suspension (Joints spi de fourche' }).count(), 1);
     assert.equal(await page.locator('.feuille').getByText('180').count(), 0);
     await page.getByText('Prix payés').click();
     await page.locator('.feuille').getByText('180,00 €').first().waitFor();
     await photo('7-fiche');
+    // Le PDF : un vrai fichier (pas l'impression de la page), avec les polices intégrées.
+    const [telechargement] = await Promise.all([page.waitForEvent('download'), page.click('text=Télécharger le PDF')]);
+    assert.match(telechargement.suggestedFilename(), /^Carnet d'entretien .+\.pdf$/);
+    const octetsPdf = await readFile(await telechargement.path());
+    assert.equal(octetsPdf.subarray(0, 8).toString(), '%PDF-1.7');
+    assert.match(octetsPdf.toString('latin1'), /\/FontFile2 /);
+    assert.match(octetsPdf.toString('latin1'), /%%EOF\n$/);
 
     // Une 2e moto : profil dans motos.json, ses lignes avec la colonne « moto », l'accueil ne montre qu'elle.
     await page.goto(base + '#/');

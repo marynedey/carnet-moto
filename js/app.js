@@ -14,7 +14,7 @@ import * as S from './stockage.js';
 import { courbeKm, resumeKm, tableReleves } from './tableau.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.9.1'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.10.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -511,46 +511,112 @@ async function reduire(fichier) {
 /* ---------- carnet pour un acheteur ---------- */
 
 const optionsFiche = { pleins: true, prix: false, notes: true };
-function fiche() {
+/**
+ * Ce que dit le carnet pour un acheteur : le même contenu pour l'aperçu à l'écran et pour le PDF (js/pdf.js).
+ * Les entretiens du plus récent au plus ancien, les lignes des propriétaires précédents après un repère.
+ */
+function modeleFiche() {
   const m = S.moto(), E = S.entrees(), o = optionsFiche;
   const tri = [...E].sort((a, b) => b.date.localeCompare(a.date)), entretiens = tri.filter(estEntretien);
   const dateCourte = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR');
   const compteur = dernierKm(E), debut = tri.at(-1)?.date;
-  const operation = e => (TYPES[e.type].libre ? `${CATEGORIES[e.type]} : ${libelle(e)}` : TYPES[e.type].long);
-  const note = e => (TYPES[e.type].libre ? '' : e.note);
+  const releve = relevesKm(E).at(-1);
   const bc = bilanCarburant(E);
   // Derniers entretiens : pour un autre entretien, ce qui a été fait (sans la précision entre parenthèses de la fin).
   const dernieres = [...ENTRETIENS, ...LIBRES.filter(t => t !== 'autre' && t !== 'frais')].map(t => [t, tri.find(e => e.type === t)]).filter(([, d]) => d); // ici, un nettoyage ne compte pas comme graissage
-  const ligne = e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td>${h(operation(e))}${e.garage ? ' <span class="tampon">Garage</span>' : ''}${o.notes && note(e) ? `<br><small>${h(note(e))}</small>` : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`;
   const ident = [m.modele || m.nom, m.annee].filter(Boolean).join(' de ');
+  const rappel = [m.modele || m.nom, m.immat].filter(Boolean).join(', ');
+  return {
+    m, o,
+    titre: "Carnet d'entretien", ident, rappel,
+    titreFichier: `Carnet d'entretien ${rappel}`,
+    champs: [
+      m.immat && ['Immatriculation', m.immat],
+      m.vin && ['N° de série', m.vin],
+      compteur != null && ['Kilométrage', `${nb(compteur)} km`],
+      debut && ['Suivi depuis', dateLongue(debut)],
+      m.achat && ['Propriétaire actuel', `depuis le ${dateLongue(m.achat)}`],
+    ].filter(Boolean),
+    km: compteur, kmDate: releve ? `relevé le ${dateLongue(releve.date)}` : '',
+    dernieres: dernieres.map(([t, d]) => ({
+      titre: TYPES[t].libre ? CATEGORIES[t] : TYPES[t].long,
+      quoi: TYPES[t].libre ? libelle(d).replace(/\s*\([^)]*\)\s*$/, '') : '',
+      detail: `${dateLongue(d.date)}${d.km != null ? ` à ${nb(d.km)} km` : ''}${d.garage ? ', au garage' : ''}`,
+    })),
+    entretiens: {
+      prix: o.prix,
+      jalon: m.achat ? `Avant le ${dateLongue(m.achat)} : propriétaires précédents` : '',
+      lignes: entretiens.map(e => ({
+        date: dateCourte(e.date), km: e.km != null ? nb(e.km) : '',
+        titre: TYPES[e.type].libre ? CATEGORIES[e.type] : TYPES[e.type].long,
+        detail: TYPES[e.type].libre ? libelle(e) : o.notes ? e.note || '' : '',
+        garage: !!e.garage, prix: e.prix != null ? euros(e.prix) : '', ancien: avantAchat(e, m),
+      })),
+    },
+    carburant: o.pleins && bc.pleins ? {
+      prix: o.prix,
+      resume: `${bc.pleins} plein${bc.pleins > 1 ? 's' : ''}${bc.km ? ` sur ${nb(bc.km)} km suivis` : ''}${bc.conso ? `, consommation moyenne ${bc.estime ? 'environ ' : ''}${fixe(bc.conso, 1)} L/100 km` : ''}${o.prix && bc.cout100 ? `, ${euros(bc.cout100)} aux 100 km` : ''}.`,
+      lignes: tri.filter(e => e.type === 'plein').map(e => ({ date: dateCourte(e.date), km: e.km != null ? nb(e.km) : '', litres: e.litres != null ? nb(e.litres, 2) : '', prix: e.prix != null ? euros(e.prix) : '' })),
+    } : null,
+    pied: `Édité le ${dateLongue(aujourdhui())}, d'après le carnet tenu par le propriétaire.`,
+  };
+}
+
+function fiche() {
+  const d = modeleFiche(), { m, o } = d, E = d.entretiens;
+  const ligne = e => `<tr><td>${h(e.date)}</td><td class="nombre">${h(e.km)}</td><td><strong>${h(e.titre)}</strong>${e.garage ? ' <span class="tampon">Garage</span>' : ''}${e.detail ? `<br><small>${h(e.detail)}</small>` : ''}</td>${E.prix ? `<td class="nombre">${h(e.prix)}</td>` : ''}</tr>`;
+  const partage = !!navigator.canShare?.({ files: [new File([''], 'carnet.pdf', { type: 'application/pdf' })] });
   app.innerHTML = `${entete('Carnet pour un acheteur')}
     <div class="groupe options-fiche">
       <label><input type="checkbox" data-option="pleins"${o.pleins ? ' checked' : ''}> Pleins et consommation</label>
       <label><input type="checkbox" data-option="prix"${o.prix ? ' checked' : ''}> Prix payés</label>
       <label><input type="checkbox" data-option="notes"${o.notes ? ' checked' : ''}> Notes</label>
     </div>
-    <button class="principal" data-action="imprimer">Enregistrer en PDF</button>
-    <p class="aide">Dans la fenêtre qui s'ouvre, choisis « Enregistrer au format PDF » comme imprimante, puis partage le fichier à l'acheteur.${!m.modele ? ` Ajoute le modèle et l'immatriculation dans <a href="#/moto/${encodeURIComponent(m.id)}">le profil de la moto</a>.` : ''}</p>
-    <article class="feuille">
+    ${partage ? '<button class="principal" data-action="pdf-partager">Partager le PDF</button>' : ''}
+    <button class="${partage ? 'secondaire' : 'principal'}" data-action="pdf-telecharger">Télécharger le PDF</button>
+    <p class="aide">Un PDF au format A4, prêt à envoyer à l'acheteur. En dessous, un aperçu de ce qu'il contient.${!m.modele ? ` Ajoute le modèle et l'immatriculation dans <a href="#/moto/${encodeURIComponent(m.id)}">le profil de la moto</a>.` : ''}</p>
+    <article class="feuille" aria-label="Aperçu du carnet">
       ${S.photo(m.id) ? `<img class="photo-fiche" src="${h(S.photo(m.id))}" alt="">` : ''}
-      <h1>Carnet d'entretien</h1>
-      <p class="sous-titre">${h(ident)}</p>
-      <dl class="identite">
-        ${m.immat ? `<dt>Immatriculation</dt><dd>${h(m.immat)}</dd>` : ''}
-        ${m.vin ? `<dt>N° de série</dt><dd>${h(m.vin)}</dd>` : ''}
-        ${compteur != null ? `<dt>Kilométrage</dt><dd>${h(nb(compteur))} km (dernier relevé)</dd>` : ''}
-        ${debut ? `<dt>Suivi depuis</dt><dd>${h(dateLongue(debut))}</dd>` : ''}
-        ${m.achat ? `<dt>Propriétaire actuel</dt><dd>depuis le ${h(dateLongue(m.achat))}</dd>` : ''}
-      </dl>
-      ${dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${dernieres.map(([t, d]) => `<li><strong>${h(TYPES[t].libre ? libelle(d).replace(/\s*\([^)]*\)\s*$/, '') : TYPES[t].long)}</strong> : ${h(dateLongue(d.date))}${d.km != null ? ` à ${h(nb(d.km))} km` : ''}${d.garage ? ' (garage)' : ''}</li>`).join('')}</ul>` : ''}
-      <h2>Entretiens (${entretiens.length})</h2>
-      ${entretiens.length ? `<table><thead><tr><th>Date</th><th class="nombre">Km</th><th>Opération</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${entretiens.map((e, i) => (avantAchat(e, m) && !(i && avantAchat(entretiens[i - 1], m)) ? `<tr class="jalon"><td colspan="${o.prix ? 4 : 3}">Avant le ${h(dateLongue(m.achat))} : propriétaires précédents</td></tr>` : '') + ligne(e)).join('')}</tbody></table>` : '<p>Aucun entretien noté.</p>'}
-      ${o.pleins && bc.pleins ? `<h2>Carburant</h2>
-        <p>${bc.pleins} plein${bc.pleins > 1 ? 's' : ''}${bc.km ? ` sur ${h(nb(bc.km))} km suivis` : ''}${bc.conso ? `, consommation moyenne ${bc.estime ? '≈ ' : ''}${h(fixe(bc.conso, 1))} L/100 km` : ''}${o.prix && bc.cout100 ? `, ${h(euros(bc.cout100))} aux 100 km` : ''}.</p>
-        <table><thead><tr><th>Date</th><th class="nombre">Km</th><th class="nombre">Litres</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${tri.filter(e => e.type === 'plein').map(e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td class="nombre">${e.litres != null ? h(nb(e.litres, 2)) : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`).join('')}</tbody></table>` : ''}
-      <p class="pied">Édité le ${h(dateLongue(aujourdhui()))}, d'après le carnet tenu par le propriétaire.</p>
+      <h1>${h(d.titre)}</h1>
+      <p class="sous-titre">${h(d.ident)}</p>
+      <dl class="identite">${d.champs.map(([n, v]) => `<dt>${h(n)}</dt><dd>${h(v)}${n === 'Kilométrage' && d.kmDate ? ` (${h(d.kmDate)})` : ''}</dd>`).join('')}</dl>
+      ${d.dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${d.dernieres.map(x => `<li><strong>${h(x.titre)}</strong>${x.quoi ? ` (${h(x.quoi)})` : ''} : ${h(x.detail)}</li>`).join('')}</ul>` : ''}
+      <h2>Entretiens (${E.lignes.length})</h2>
+      ${E.lignes.length ? `<table><thead><tr><th>Date</th><th class="nombre">Km</th><th>Opération</th>${E.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${E.lignes.map((e, i) => (e.ancien && E.jalon && !(i && E.lignes[i - 1].ancien) ? `<tr class="jalon"><td colspan="${E.prix ? 4 : 3}">${h(E.jalon)}</td></tr>` : '') + ligne(e)).join('')}</tbody></table>` : '<p>Aucun entretien noté.</p>'}
+      ${d.carburant ? `<h2>Carburant</h2><p>${h(d.carburant.resume)}</p>
+        <table><thead><tr><th>Date</th><th class="nombre">Km</th><th class="nombre">Litres</th>${d.carburant.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${d.carburant.lignes.map(e => `<tr><td>${h(e.date)}</td><td class="nombre">${h(e.km)}</td><td class="nombre">${h(e.litres)}</td>${d.carburant.prix ? `<td class="nombre">${h(e.prix)}</td>` : ''}</tr>`).join('')}</tbody></table>` : ''}
+      <p class="pied">${h(d.pied)}</p>
     </article>`;
   for (const c of app.querySelectorAll('[data-option]')) c.addEventListener('change', () => { o[c.dataset.option] = c.checked; const y = scrollY; fiche(); window.scrollTo(0, y); });
+}
+
+/** Fabrique le PDF du carnet (polices chargées à la demande, gardées par le service worker pour le hors ligne). */
+async function fabriquerPdf() {
+  const d = modeleFiche();
+  const [{ creerPdf }, ...polices] = await Promise.all([import('./pdf.js'),
+    ...['barlowcondensed-semibold', 'barlow-regular', 'barlow-italic', 'barlow-semibold'].map(n => fetch(`fonts/${n}.ttf`).then(r => { if (!r.ok) throw new Error(n); return r.arrayBuffer(); }))]);
+  const src = S.photo(d.m.id);
+  const photo = src?.startsWith('data:image/jpeg;base64,') ? Uint8Array.from(atob(src.slice(23)), c => c.charCodeAt(0)) : null;
+  const octets = await creerPdf({ ...d, photo }, { titre: polices[0], texte: polices[1], italique: polices[2], gras: polices[3] });
+  const nom = `${d.titreFichier.replace(/[\\/:*?"<>|]/g, '')}.pdf`;
+  return new File([octets], nom, { type: 'application/pdf' });
+}
+async function pdf(partager, bouton) {
+  bouton.disabled = true;
+  try {
+    const fichier = await fabriquerPdf();
+    if (partager) {
+      try { await navigator.share({ files: [fichier], title: fichier.name.replace(/\.pdf$/, '') }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+      return;
+    }
+    const url = URL.createObjectURL(fichier);
+    Object.assign(document.createElement('a'), { href: url, download: fichier.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast('PDF téléchargé');
+  } catch (e) {
+    console.error(e);
+    toast("Le PDF n'a pas pu être créé");
+  } finally { bouton.disabled = false; }
 }
 
 /* ---------- factures (sur le NAS) ---------- */
@@ -600,7 +666,7 @@ app.addEventListener('click', ev => {
   else if (b.dataset.action === 'sync') S.synchroniser();
   else if (b.dataset.filtre) { filtre = b.dataset.filtre; historique(); }
   else if (b.dataset.moto) { S.setMoto(b.dataset.moto); toast(`${S.moto().nom} affichée`); retour('#/'); }
-  else if (b.dataset.action === 'imprimer') { document.title = `Carnet d'entretien ${S.moto().modele || S.moto().nom}`; window.print(); document.title = 'Carnet moto'; }
+  else if (b.dataset.action === 'pdf-partager' || b.dataset.action === 'pdf-telecharger') pdf(b.dataset.action === 'pdf-partager', b);
   else if (b.dataset.par) { par = b.dataset.par; bilan(); }
   else if (b.dataset.suppr && confirm('Supprimer cette ligne du carnet ?')) { S.faire({ op: 'suppr', cle: b.dataset.suppr }); toast('Ligne supprimée'); }
   else if (b.dataset.action === 'importer' && lu?.entrees.length) { const m = motoPourEcrire(S.moto().id, S.motos()); S.faire({ op: 'import', entrees: lu.entrees.map(e => (m ? { ...e, moto: m } : e)) }); toast(`${lu.entrees.length} lignes ajoutées`); lu = null; remplacer('#/historique'); }
