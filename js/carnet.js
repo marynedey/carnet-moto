@@ -3,7 +3,8 @@
 //   date;type;km;litres;prix;note
 //   2026-12-16;plein;12450;12,5;24,30;
 //   2026-12-10;graissage;12100;;;
-// Colonne « moto » en plus (dernière) dès qu'il y a plusieurs motos : vide = la première moto de motos.json.
+// Colonnes en plus, seulement si elles servent : « garage » (oui = fait par un garage), « moto » (plusieurs motos :
+// vide = la première moto de motos.json).
 
 // Catégories (filtres de l'historique, carnet pour un acheteur).
 export const CATEGORIES = {
@@ -32,7 +33,6 @@ export const REGLAGES_DEFAUT = {
   pression: { jours: 14, km: null },
 };
 export const ENTETE = 'date;type;km;litres;prix;note';
-export const ENTETE_MOTOS = ENTETE + ';moto';
 
 /* ---------- nombres et dates ---------- */
 
@@ -92,13 +92,14 @@ export function lireCarnet(texte) {
   const tete = decouper(lignes[0], ';').map(c => c.toLowerCase());
   const col = nom => tete.indexOf(nom);
   const debut = col('date') >= 0 ? 1 : 0;
-  const idx = debut ? { date: col('date'), type: col('type'), km: col('km'), litres: col('litres'), prix: col('prix'), note: col('note'), moto: col('moto') } : { date: 0, type: 1, km: 2, litres: 3, prix: 4, note: 5, moto: 6 };
+  const idx = debut ? { date: col('date'), type: col('type'), km: col('km'), litres: col('litres'), prix: col('prix'), note: col('note'), garage: col('garage'), moto: col('moto') } : { date: 0, type: 1, km: 2, litres: 3, prix: 4, note: 5, garage: -1, moto: -1 };
   const out = [];
   for (const l of lignes.slice(debut)) {
     const c = decouper(l, ';'), date = lireDate(c[idx.date]), type = (c[idx.type] ?? '').toLowerCase();
     if (!date || !type) continue; // un type inconnu (venu d'une version plus récente) est gardé tel quel, sans être affiché
     const e = { date, type, km: lireNombre(c[idx.km]), litres: lireNombre(c[idx.litres]), prix: lireNombre(c[idx.prix]), note: idx.note >= 0 ? c[idx.note] ?? '' : '' };
     if (idx.moto >= 0 && c[idx.moto]) e.moto = c[idx.moto];
+    if (idx.garage >= 0 && /^(oui|o|x|1|vrai|true|garage)$/i.test(c[idx.garage] ?? '')) e.garage = true;
     out.push(e);
   }
   return out;
@@ -107,12 +108,15 @@ export function lireCarnet(texte) {
 /** Trie par date (l'ordre d'écriture est gardé pour un même jour) et écrit le CSV. */
 export function ecrireCarnet(entrees) {
   const triees = entrees.map((e, i) => [e, i]).sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]).map(([e]) => e);
-  const motos = triees.some(e => e.moto); // la colonne « moto » n'apparaît qu'avec plusieurs motos
-  return [motos ? ENTETE_MOTOS : ENTETE, ...triees.map(e => [e.date, e.type, e.km == null ? '' : String(Math.round(e.km)), ecrireNombre(e.litres), ecrireNombre(e.prix), echapper(e.note ?? ''), ...(motos ? [echapper(e.moto ?? '')] : [])].join(';'))].join('\n') + '\n';
+  // Les colonnes « garage » et « moto » n'apparaissent que si elles servent.
+  const garage = triees.some(e => e.garage), motos = triees.some(e => e.moto);
+  const entete = ENTETE + (garage ? ';garage' : '') + (motos ? ';moto' : '');
+  return [entete, ...triees.map(e => [e.date, e.type, e.km == null ? '' : String(Math.round(e.km)), ecrireNombre(e.litres), ecrireNombre(e.prix), echapper(e.note ?? ''),
+    ...(garage ? [e.garage ? 'oui' : ''] : []), ...(motos ? [echapper(e.moto ?? '')] : [])].join(';'))].join('\n') + '\n';
 }
 
 /** Identité d'une ligne (pour la supprimer ou éviter un doublon). */
-export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|') + (e.moto ? '|' + e.moto : '');
+export const cle = e => [e.date, e.type, e.km ?? '', e.litres ?? '', e.prix ?? '', e.note ?? ''].join('|') + (e.moto ? '|' + e.moto : '') + (e.garage ? '|garage' : '');
 
 /** Applique des opérations en attente : { op: 'ajout', entree }, { op: 'suppr', cle }, { op: 'modif', cle, entree }, { op: 'import', entrees }. */
 export function appliquer(entrees, ops) {

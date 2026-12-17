@@ -166,3 +166,17 @@ test('plusieurs motos : profils, colonne « moto », lignes de chaque moto', () 
   assert.equal(appliquerMotos(M, [{ op: 'moto-suppr', id: 'cb500' }]).length, 1);
   assert.equal(appliquerMotos([MOTO_DEFAUT], [{ op: 'moto-suppr', id: 'moto' }]).length, 1); // jamais zéro moto
 });
+
+test('fait par le garage : colonne « garage » seulement si elle sert', () => {
+  const l = [
+    { date: '2026-05-07', type: 'moteur', km: null, litres: null, prix: null, note: 'Vidange moteur', garage: true },
+    { date: '2026-05-08', type: 'graissage', km: 100, litres: null, prix: null, note: '' },
+  ];
+  const csv = ecrireCarnet(l);
+  assert.match(csv, /^date;type;km;litres;prix;note;garage\n2026-05-07;moteur;;;;Vidange moteur;oui\n2026-05-08;graissage;100;;;;\n$/);
+  assert.deepEqual(lireCarnet(csv), l);
+  assert.notEqual(cle(l[0]), cle({ ...l[0], garage: undefined }));
+  assert.doesNotMatch(ecrireCarnet(l.slice(1)), /garage/);
+  const deux = ecrireCarnet([{ ...l[0], moto: 'cb' }]);
+  assert.match(deux, /^date;type;km;litres;prix;note;garage;moto\n.*;oui;cb\n$/);
+});

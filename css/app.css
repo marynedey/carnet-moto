@@ -154,3 +154,9 @@ textarea { font-size: 15px; font-family: ui-monospace, monospace; }
   main > :not(.feuille), .toast { display: none !important; }
   .feuille { margin: 0; padding: 0; font-size: 11pt; }
 }
+
+/* cases à cocher des formulaires, estampille « Garage » */
+.formulaire label.case { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--encre); font-size: 16px; }
+.case input { width: 22px; height: 22px; flex: none; accent-color: var(--rouge); }
+.tampon { display: inline-block; margin-left: 6px; padding: 0 7px; border: 1.5px solid currentColor; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; vertical-align: 1px; white-space: nowrap; }
+.feuille .tampon { font-size: 10px; }

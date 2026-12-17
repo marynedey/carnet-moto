@@ -81,8 +81,9 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     assert.match(gh.texte, /^date;type;km;litres;prix;note\n\d{4}-\d{2}-\d{2};pression;12000;;;\n$/);
 
     // Un plein, par le raccourci : km pré-rempli, prix au litre affiché.
-    await page.goto(base + '#/noter/plein');
+    await page.goto(base + '#/'); await page.goto(base + '#/noter/plein');
     assert.equal(await page.inputValue('input[name=km]'), '12000');
+    assert.equal(await page.evaluate(() => document.activeElement?.name), 'km'); // le clavier s'ouvre sur le kilométrage
     await page.fill('input[name=km]', '12250');
     await page.fill('input[name=litres]', '12,5');
     await page.fill('input[name=prix]', '24,30');
@@ -95,7 +96,7 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
 
     // Quelqu'un a modifié le fichier entre-temps (conflit) : la saisie est rejouée sur la nouvelle version.
     gh.texte += '2026-01-01;graissage;9000;;;depuis l\'ordinateur\n'; gh.sha = 'autre';
-    await page.goto(base + '#/noter/graissage');
+    await page.goto(base + '#/'); await page.goto(base + '#/noter/graissage');
     await page.click('text=Enregistrer');
     await page.getByText('Enregistré dans carnet.csv').waitFor();
     assert.match(gh.texte, /depuis l'ordinateur/);
@@ -140,13 +141,15 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.locator('.entree a', { hasText: 'Chaîne graissée' }).first().click();
     await page.getByRole('heading', { name: 'Modifier' }).waitFor();
     assert.equal(await page.inputValue('input[name=km]'), '12250');
-    await page.selectOption('select[name=type]', 'nettoyage');
+    await page.check('input[name=nettoyee]');
+    await page.check('input[name=garage]');
     await page.fill('input[name=km]', '12255');
     await photo('6-modifier');
     await page.click('text=Enregistrer');
     await page.getByRole('heading', { name: 'Historique' }).waitFor();
     await page.getByText('Enregistré dans carnet.csv').waitFor();
-    assert.match(gh.texte, /;nettoyage;12255;;;\n/);
+    assert.match(gh.texte, /;nettoyage;12255;;;;oui\n/);
+    await page.getByText('Garage', { exact: true }).first().waitFor();
     assert.doesNotMatch(gh.texte, /;graissage;12250;/);
     assert.equal(gh.puts.at(-1).includes('modifiée'), true);
 
@@ -169,21 +172,25 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.fill('input[name=nom]', 'CB500');
     await page.fill('input[name=modele]', 'Honda CB500F');
     await page.click('text=Ajouter la moto');
+    await page.getByRole('heading', { name: 'Mes motos' }).waitFor(); // retour à la liste, la nouvelle moto affichée
+    await page.locator('.moto.active', { hasText: 'CB500' }).waitFor();
+    await page.click('header [aria-label="Retour"]');
     await page.getByRole('heading', { name: 'CB500' }).waitFor();
     await page.getByText('Jamais noté').first().waitFor();
-    await page.goto(base + '#/noter/graissage');
+    await page.goto(base + '#/'); await page.goto(base + '#/noter/graissage');
     await page.fill('input[name=km]', '30000');
     await page.click('text=Enregistrer');
     await page.getByText('Enregistré dans carnet.csv').waitFor();
     assert.match(gh.fichiers['motos.json'].texte, /"id": "moto"[\s\S]*"id": "cb500"/);
-    assert.match(gh.texte, /^date;type;km;litres;prix;note;moto\n/);
-    assert.match(gh.texte, /;graissage;30000;;;;cb500\n$/);
+    assert.match(gh.texte, /^date;type;km;litres;prix;note;garage;moto\n/);
+    assert.match(gh.texte, /;graissage;30000;;;;;cb500\n$/);
     await page.goto(base + '#/historique');
     assert.equal(await page.locator('.entree').count(), 1);
     await photo('8-autre-moto');
     await page.goto(base + '#/motos');
     await page.locator('.moto button', { hasText: 'Ma moto' }).click();
-    await page.getByRole('heading', { name: 'Ma moto' }).waitFor();
+    await page.getByRole('heading', { name: 'Historique' }).waitFor(); // choisir une moto ramène d'où l'on vient
+    assert.equal(await page.locator('.entree').count(), 7);
 
     // Suppression d'une ligne.
     await page.goto(base + '#/historique');
@@ -191,6 +198,48 @@ test('parcours : réglages, saisies, conflit, historique, bilan, import', async 
     await page.locator('[data-suppr*="pression"]').click();
     await page.getByText('Enregistré dans carnet.csv').waitFor();
     assert.doesNotMatch(gh.texte, /pression/);
+
+    // Retours : toujours à l'écran d'où l'on vient (en touchant les liens de l'app, comme sur le téléphone).
+    const titre = async t => page.getByRole('heading', { name: t, exact: true }).waitFor();
+    const retour = () => page.click('header [aria-label="Retour"]');
+    await page.goto(base + '#/'); await titre('Ma moto');
+    await page.click('[aria-label="Réglages"]'); await titre('Réglages');
+    await page.click('text=Mes motos'); await titre('Mes motos');
+    await retour(); await titre('Réglages');
+    await page.click('text=Importer un historique'); await titre('Importer un historique');
+    await retour(); await titre('Réglages');
+    await page.click('text=Mes motos'); await titre('Mes motos');
+    await page.click('[aria-label="Modifier Ma moto"]'); await titre('Ma moto');
+    await page.click('text=Enregistrer'); await titre('Mes motos'); // enregistrer ramène aussi d'où l'on vient
+    await retour(); await titre('Réglages');
+    await page.click('text=Carnet d\'entretien pour un acheteur'); await titre('Carnet pour un acheteur');
+    await retour(); await titre('Réglages');
+    await retour(); await titre('Ma moto');
+    await page.click('text=Historique'); await titre('Historique');
+    await page.locator('.entree a').first().click(); await titre('Modifier');
+    await retour(); await titre('Historique');
+    await page.click('text=Carnet d\'entretien pour un acheteur'); await titre('Carnet pour un acheteur');
+    await page.goBack(); await titre('Historique'); // bouton retour du téléphone
+    await retour(); await titre('Ma moto');
+    await page.click('text=Bilan'); await titre('Bilan');
+    await retour(); await titre('Ma moto');
+    await page.click('[aria-label="Noter : Plein d\'essence"]'); await titre("Plein d'essence");
+    await retour(); await titre('Ma moto');
+
+    // App ouverte directement sur une saisie (raccourci de l'icône) : retour → accueil, ou Modifier → Historique.
+    const p2 = await ctx.newPage(); fauxGitHub(p2, 'moi/carnet');
+    await p2.goto(base + '#/noter/pression');
+    await p2.getByRole('heading', { name: 'Pression des pneus' }).waitFor();
+    await p2.click('header [aria-label="Retour"]');
+    await p2.getByRole('heading', { name: 'Ma moto', exact: true }).waitFor();
+    assert.equal(new URL(p2.url()).hash, '#/');
+    await p2.close();
+    const p3 = await ctx.newPage(); fauxGitHub(p3, 'moi/carnet');
+    await p3.goto(base + '#/moto/moto');
+    await p3.getByRole('heading', { name: 'Ma moto', exact: true }).waitFor();
+    await p3.click('header [aria-label="Retour"]');
+    await p3.getByRole('heading', { name: 'Mes motos' }).waitFor();
+    await p3.close();
 
     assert.deepEqual(erreurs, []);
   } finally {

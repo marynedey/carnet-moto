@@ -1,11 +1,11 @@
 // Service worker : met l'application en cache pour l'ouvrir hors ligne.
 // Le carnet lui-même est gardé par l'app (localStorage) et envoyé sur GitHub dès que possible.
-const VERSION = 'cm-app-1.3.1'; // = VERSION de js/app.js
+const VERSION = 'cm-app-1.4.0'; // = VERSION de js/app.js
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/carnet.js', 'js/github.js', 'js/stockage.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
-  'icons/raccourci-plein.png', 'icons/raccourci-graissage.png', 'icons/raccourci-nettoyage.png', 'icons/raccourci-pression.png',
+  'icons/raccourci-plein.png', 'icons/raccourci-graissage.png', 'icons/raccourci-pression.png',
 ];
 
 self.addEventListener('install', e => {

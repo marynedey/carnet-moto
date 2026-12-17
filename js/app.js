@@ -13,7 +13,7 @@ import { TYPES, ENTRETIENS, CATEGORIES, LIBRES, libelle, etat, echeance, dernier
 import * as S from './stockage.js';
 import { GitHub } from './github.js';
 
-export const VERSION = '1.3.1'; // = sw.js (cm-app-X.Y.Z)
+export const VERSION = '1.4.0'; // = sw.js (cm-app-X.Y.Z)
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -43,7 +43,13 @@ function toast(texte) {
   setTimeout(() => t.remove(), 2600);
 }
 
-const entete = (titre, retour = true, droite = '') => `<header class="entete">${retour ? `<a class="bouton-icone" href="#/" aria-label="Retour">${ICONES.retour}</a>` : ''}<h1>${h(titre)}</h1>${droite}</header>`;
+// Retour : à l'écran d'où l'on vient (historique du navigateur), ou à l'écran « parent » si l'app a été ouverte
+// directement sur celui-ci (raccourci de l'icône, lien). history.state.n = nombre d'écrans de l'app avant celui-ci.
+const profondeur = () => history.state?.n ?? 0;
+function retour(parent = '#/') { if (profondeur() > 0) history.back(); else remplacer(parent); }
+/** Remplace l'écran affiché par un autre (sans nouvelle entrée d'historique, même numéro). */
+function remplacer(adresse) { history.replaceState({ n: profondeur() }, '', adresse); route(); }
+const entete = (titre, parent = '#/', droite = '') => `<header class="entete"><button class="bouton-icone" data-retour="${h(parent)}" aria-label="Retour">${ICONES.retour}</button><h1>${h(titre)}</h1>${droite}</header>`;
 
 function ligneSync() {
   const n = S.attente().length, e = S.etatSync;
@@ -58,7 +64,20 @@ function ligneSync() {
 
 function accueil() {
   const E = S.entrees(), R = S.reglages(), jour = aujourdhui(), compteur = dernierKm(E);
+  // La chaîne : une seule ligne, avec l'échéance du graissage et celle du nettoyage.
+  const chaine = () => {
+    const g = etat(E, 'graissage', R, jour), n = etat(E, 'nettoyage', R, jour), part = Math.max(g.part, n.part);
+    const minus = st => echeance(st).replace(/^./, c => c.toLowerCase());
+    const aFaire = g.aFaire || n.aFaire;
+    return `<a class="ligne${aFaire ? ' a-faire' : ''}" href="#/noter/graissage">
+      <span class="texte"><span class="nom">Chaîne${aFaire ? ` <span class="etiquette">${g.aFaire && n.aFaire ? 'À faire' : g.aFaire ? 'Graissage à faire' : 'Nettoyage à faire'}</span>` : ''}</span>
+        <span class="detail">Graissage : ${h(minus(g))}</span><span class="detail">Nettoyage : ${h(minus(n))}</span></span>
+      <span class="plus" aria-label="Noter : Chaîne">${ICONES.plus}</span>
+      <span class="barre"><i style="width:${Math.max(4, Math.round(part * 100))}%"></i></span>
+    </a>`;
+  };
   const ligne = type => {
+    if (type === 'chaine') return chaine();
     const st = etat(E, type, R, jour), d = st.derniere, t = TYPES[type];
     // Ce qui compte : quand refaire l'entretien (le dernier est dans l'historique). Le plein : environ combien de km il reste.
     const detail = type === 'plein'
@@ -77,7 +96,7 @@ function accueil() {
   app.innerHTML = `
     <header class="entete"><a class="choix-moto" href="#/motos" aria-label="Changer de moto"><h1>${h(S.moto().nom)}</h1>${ICONES.bas}</a><a class="bouton-icone" href="#/reglages" aria-label="Réglages">${ICONES.reglages}</a></header>
     ${compteur != null ? `<p class="compteur">Compteur : <strong>${nb(compteur)} km</strong></p>` : ''}
-    <section class="lignes">${[...ENTRETIENS, 'plein'].map(ligne).join('')}</section>
+    <section class="lignes">${['chaine', 'pression', 'plein'].map(ligne).join('')}</section>
     <a class="secondaire autre" href="#/noter/autre">${ICONES.plus} Autre entretien : pneus, freins, vidange…</a>
     <section class="bloc">
       <h2>Carburant</h2>
@@ -93,22 +112,27 @@ function accueil() {
 // type : saisie d'une nouvelle ligne ; existante : modification (le type peut alors changer).
 function noter(type, existante = null) {
   if (existante) type = existante.type;
+  // La chaîne : une seule saisie (graissage), avec une case « nettoyée aussi » (→ type nettoyage).
+  const nettoyee = type === 'nettoyage';
+  if (nettoyee) type = 'graissage';
   const t = TYPES[type];
-  if (!t) { location.hash = '#/'; return; }
+  if (!t) { remplacer('#/'); return; }
   const E = S.entrees(), compteur = dernierKm(E), v = existante ?? {}, M = S.motos();
   const motoDeLaLigne = existante ? existante.moto || M[0].id : S.moto().id;
   const champ = (nom, val) => (val == null ? '' : h(nom === 'km' ? String(val) : String(val).replace('.', ',')));
   app.innerHTML = `
-    ${entete(existante ? 'Modifier' : t.titre, true, existante ? `<button class="bouton-icone" data-action="supprimer" aria-label="Supprimer la ligne">${ICONES.suppr}</button>` : '')}
+    ${entete(existante ? 'Modifier' : type === 'graissage' ? 'Chaîne' : t.titre, existante ? '#/historique' : '#/', existante ? `<button class="bouton-icone" data-action="supprimer" aria-label="Supprimer la ligne">${ICONES.suppr}</button>` : '')}
     <form class="formulaire" autocomplete="off">
-      ${existante ? `<label>Catégorie<select name="type">${Object.values(TYPES).filter(x => !x.libre).map(x => `<option value="${x.id}"${x.id === type ? ' selected' : ''}>${h(x.long)}</option>`).join('')}<optgroup label="Autre entretien">${LIBRES.map(id => `<option value="${id}"${id === type ? ' selected' : ''}>${h(CATEGORIES[id])}</option>`).join('')}</optgroup></select></label>`
+      ${existante ? `<label>Catégorie<select name="type">${Object.values(TYPES).filter(x => !x.libre && x.id !== 'nettoyage').map(x => `<option value="${x.id}"${x.id === type ? ' selected' : ''}>${h(x.id === 'graissage' ? 'Chaîne (graissage, nettoyage)' : x.long)}</option>`).join('')}<optgroup label="Autre entretien">${LIBRES.map(id => `<option value="${id}"${id === type ? ' selected' : ''}>${h(CATEGORIES[id])}</option>`).join('')}</optgroup></select></label>`
         : t.libre ? `<fieldset class="categories"><legend>Catégorie</legend>${LIBRES.map(id => `<label class="puce"><input type="radio" name="categorie" value="${id}" required>${h(CATEGORIES[id])}</label>`).join('')}</fieldset>` : ''}
       ${existante && M.length > 1 ? `<label>Moto<select name="moto">${M.map(m => `<option value="${h(m.id)}"${m.id === motoDeLaLigne ? ' selected' : ''}>${h(m.nom)}</option>`).join('')}</select></label>` : ''}
+      <label class="case" data-pour="graissage"><input type="checkbox" name="nettoyee"${nettoyee ? ' checked' : ''}> J'ai aussi nettoyé la chaîne${!existante && etat(E, 'nettoyage', S.reglages()).aFaire ? ' <span class="etiquette">Nettoyage à faire</span>' : ''}</label>
       <label>Date<input name="date" type="date" value="${h(v.date ?? aujourdhui())}" max="${aujourdhui()}" required></label>
-      <label>Kilométrage<input name="km" inputmode="numeric" placeholder="${compteur != null ? h(nb(compteur)) : 'ex. 12 450'}" value="${existante ? champ('km', v.km) : compteur ?? ''}" enterkeyhint="next"></label>
+      <label>Kilométrage<input name="km" inputmode="numeric" placeholder="${compteur != null ? h(nb(compteur)) : 'ex. 12 450'}" value="${existante ? champ('km', v.km) : compteur ?? ''}" enterkeyhint="next"${existante ? '' : ' autofocus'}></label>
       <label data-pour="plein">Litres<input name="litres" inputmode="decimal" placeholder="ex. 12,5" value="${champ('litres', v.litres)}" enterkeyhint="next"></label>
       <label data-pour="plein libre"><span>Prix payé (€)<span class="facultatif" data-pour="libre"> (facultatif)</span></span><input name="prix" inputmode="decimal" placeholder="ex. 24,30" value="${champ('prix', v.prix)}" enterkeyhint="done"></label>
       <p class="aide" id="prix-litre" data-pour="plein"></p>
+      <label class="case" data-pour="graissage pression libre"><input type="checkbox" name="garage"${v.garage ? ' checked' : ''}> Fait par le garage</label>
       <label><span data-pour-note>Note</span><input name="note" maxlength="200" value="${h(v.note ?? '')}"></label>
       <button class="principal" type="submit">Enregistrer</button>
     </form>
@@ -125,13 +149,16 @@ function noter(type, existante = null) {
   const maj = () => { const l = lireNombre(f.litres.value), p = lireNombre(f.prix.value); $('#prix-litre').textContent = l && p ? `Soit ${euros(p / l, 3)} le litre` : ''; };
   f.litres.addEventListener('input', maj); f.prix.addEventListener('input', maj); maj();
   f.type?.addEventListener('change', adapter); adapter();
-  if (type === 'plein' && !existante) setTimeout(() => f.km.select(), 50);
+  // Nouvelle saisie : le curseur dans le kilométrage (tout sélectionné : on tape par-dessus), le clavier s'ouvre.
+  if (!existante) { f.km.focus(); f.km.select(); }
 
   f.addEventListener('submit', ev => {
     ev.preventDefault();
-    const ty = typeChoisi(), plein = ty === 'plein', libre = Boolean(TYPES[ty].libre);
+    const choisi = typeChoisi(), ty = choisi === 'graissage' && f.nettoyee.checked ? 'nettoyage' : choisi;
+    const plein = ty === 'plein', libre = Boolean(TYPES[ty].libre);
     const entree = { date: f.date.value || aujourdhui(), type: ty, km: lireNombre(f.km.value), litres: plein ? lireNombre(f.litres.value) : null, prix: plein || libre ? lireNombre(f.prix.value) : null, note: f.note.value.trim() };
     const m = motoPourEcrire(f.moto?.value ?? motoDeLaLigne, M); if (m) entree.moto = m;
+    if (!plein && f.garage.checked) entree.garage = true;
     if (entree.km != null) entree.km = Math.round(entree.km);
     if (plein && entree.litres == null && entree.prix == null) { toast('Indique au moins les litres ou le prix'); return; }
     if (libre && !entree.note) { toast('Écris ce qui a été fait'); return; }
@@ -139,23 +166,23 @@ function noter(type, existante = null) {
     if (existante) {
       if (cle(entree) !== cle(existante)) S.faire({ op: 'modif', cle: cle(existante), entree });
       toast('Ligne modifiée');
-      history.back();
+      retour('#/historique');
     } else {
       S.faire({ op: 'ajout', entree });
       toast(`${TYPES[ty].nom} noté`);
-      history.replaceState(null, '', '#/'); route();
+      retour('#/');
     }
   });
   app.querySelector('[data-action=supprimer]')?.addEventListener('click', () => {
     if (!confirm('Supprimer cette ligne du carnet ?')) return;
-    S.faire({ op: 'suppr', cle: cle(existante) }); toast('Ligne supprimée'); history.back();
+    S.faire({ op: 'suppr', cle: cle(existante) }); toast('Ligne supprimée'); retour('#/historique');
   });
 }
 
 function modifier(arg) {
   let c = ''; try { c = decodeURIComponent(arg ?? ''); } catch { /* adresse abîmée */ }
   const e = S.toutes().find(x => cle(x) === c);
-  if (!e) { toast('Cette ligne n\'existe plus'); location.replace('#/historique'); return; }
+  if (!e) { toast('Cette ligne n\'existe plus'); remplacer('#/historique'); return; }
   noter(null, e);
 }
 
@@ -173,7 +200,7 @@ function historique() {
     const m = e.date.slice(0, 7), titre = m !== mois ? `<h2 class="mois">${h(moisNom(m))}</h2>` : ''; mois = m;
     const libre = TYPES[e.type].libre; // la note dit ce qui a été fait : elle sert de titre, la catégorie passe dans le détail
     const detail = [libre ? CATEGORIES[e.type] : null, km(e.km), e.litres != null ? nb(e.litres, 2) + ' L' : null, e.prix != null ? euros(e.prix) : null, libre ? null : e.note || null].filter(Boolean).join(' · ');
-    return `${titre}<div class="entree"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span></span></a>
+    return `${titre}<div class="entree"><a class="toucher" href="#/modifier/${encodeURIComponent(cle(e))}"><span class="jour">${h(jourCourt(e.date))}</span><span class="texte"><span class="nom">${h(libelle(e))}${e.garage ? ' <span class="tampon">Garage</span>' : ''}</span><span class="detail">${h(detail || 'Toucher pour modifier')}</span></span></a>
       <button class="bouton-icone" data-suppr="${h(cle(e))}" aria-label="Supprimer">${ICONES.suppr}</button></div>`;
   }).join('');
   app.innerHTML = `${entete('Historique')}
@@ -269,7 +296,7 @@ function reglages() {
 
 let lu = null;
 function importer() {
-  app.innerHTML = `${entete('Importer un historique')}
+  app.innerHTML = `${entete('Importer un historique', '#/reglages')}
     <div class="formulaire">
       <p class="aide">Un fichier CSV (exporté d'Excel, de Google Sheets ou d'une autre app), ou des lignes collées. Colonnes reconnues par leur nom : date, km (ou kilométrage), litres, prix (ou montant), et facultatif : type, note. Sans colonne « type », ce sont des pleins.</p>
       <label>Fichier<input type="file" accept=".csv,.txt,text/csv,text/plain" id="fichier"></label>
@@ -308,10 +335,10 @@ function profilMoto(arg) {
   const M = S.motos(), nouvelle = arg === 'nouvelle';
   let id = ''; try { id = decodeURIComponent(arg ?? ''); } catch { /* adresse abîmée */ }
   const m = nouvelle ? {} : M.find(x => x.id === id);
-  if (!m) { location.replace('#/motos'); return; }
+  if (!m) { remplacer('#/motos'); return; }
   const n = nouvelle ? 0 : S.toutes().filter(e => (e.moto || M[0].id) === m.id).length;
   const champ = (nom, label, aide = '', attrs = '') => `<label><span>${label}${aide ? ` <span class="facultatif">${aide}</span>` : ''}</span><input name="${nom}" value="${h(m[nom] ?? '')}" ${attrs}></label>`;
-  app.innerHTML = `${entete(nouvelle ? 'Nouvelle moto' : m.nom)}
+  app.innerHTML = `${entete(nouvelle ? 'Nouvelle moto' : m.nom, '#/motos')}
     <form class="formulaire" autocomplete="off">
       ${champ('nom', 'Nom', '', 'required maxlength="40" placeholder="ex. La MT, Ma Ducati"')}
       ${champ('modele', 'Marque et modèle', '(pour le carnet d\'un acheteur)', 'maxlength="60" placeholder="ex. Yamaha MT-07"')}
@@ -330,12 +357,13 @@ function profilMoto(arg) {
     const moto = { id: nouvelle ? nouvelId(val('nom'), M) : m.id, nom: val('nom') || 'Ma moto' };
     for (const k of ['modele', 'annee', 'immat', 'vin']) moto[k] = val(k);
     S.faire({ op: 'moto', moto });
-    if (nouvelle) { S.setMoto(moto.id); toast(`${moto.nom} ajoutée`); location.replace('#/'); }
-    else { toast('Moto enregistrée'); history.back(); }
+    if (nouvelle) S.setMoto(moto.id);
+    toast(nouvelle ? `${moto.nom} ajoutée et affichée` : 'Moto enregistrée');
+    retour('#/motos');
   });
   app.querySelector('[data-action=suppr-moto]')?.addEventListener('click', () => {
     if (!confirm(`Supprimer la moto « ${m.nom} » ?`)) return;
-    S.faire({ op: 'moto-suppr', id: m.id }); toast('Moto supprimée'); location.replace('#/motos');
+    S.faire({ op: 'moto-suppr', id: m.id }); toast('Moto supprimée'); retour('#/motos');
   });
 }
 
@@ -353,7 +381,7 @@ function fiche() {
   const bc = bilanCarburant(E);
   // Derniers entretiens : pour un autre entretien, ce qui a été fait (sans la précision entre parenthèses de la fin).
   const dernieres = [...ENTRETIENS, ...LIBRES.filter(t => t !== 'autre')].map(t => [t, tri.find(e => e.type === t)]).filter(([, d]) => d); // ici, un nettoyage ne compte pas comme graissage
-  const ligne = e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td>${h(operation(e))}${o.notes && note(e) ? `<br><small>${h(note(e))}</small>` : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`;
+  const ligne = e => `<tr><td>${h(dateCourte(e.date))}</td><td class="nombre">${e.km != null ? h(nb(e.km)) : ''}</td><td>${h(operation(e))}${e.garage ? ' <span class="tampon">Garage</span>' : ''}${o.notes && note(e) ? `<br><small>${h(note(e))}</small>` : ''}</td>${o.prix ? `<td class="nombre">${e.prix != null ? h(euros(e.prix)) : ''}</td>` : ''}</tr>`;
   const ident = [m.modele || m.nom, m.annee].filter(Boolean).join(' · ');
   app.innerHTML = `${entete('Carnet pour un acheteur')}
     <div class="options-fiche">
@@ -372,7 +400,7 @@ function fiche() {
         ${compteur != null ? `<dt>Kilométrage</dt><dd>${h(nb(compteur))} km (dernier relevé)</dd>` : ''}
         ${debut ? `<dt>Suivi depuis</dt><dd>${h(dateLongue(debut))}</dd>` : ''}
       </dl>
-      ${dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${dernieres.map(([t, d]) => `<li><strong>${h(TYPES[t].libre ? libelle(d).replace(/\s*\([^)]*\)\s*$/, '') : TYPES[t].long)}</strong> : ${h(dateLongue(d.date))}${d.km != null ? ` à ${h(nb(d.km))} km` : ''}</li>`).join('')}</ul>` : ''}
+      ${dernieres.length ? `<h2>Derniers entretiens</h2><ul class="dernieres">${dernieres.map(([t, d]) => `<li><strong>${h(TYPES[t].libre ? libelle(d).replace(/\s*\([^)]*\)\s*$/, '') : TYPES[t].long)}</strong> : ${h(dateLongue(d.date))}${d.km != null ? ` à ${h(nb(d.km))} km` : ''}${d.garage ? ' (garage)' : ''}</li>`).join('')}</ul>` : ''}
       <h2>Entretiens (${entretiens.length})</h2>
       ${entretiens.length ? `<table><thead><tr><th>Date</th><th class="nombre">Km</th><th>Opération</th>${o.prix ? '<th class="nombre">Prix</th>' : ''}</tr></thead><tbody>${entretiens.map(ligne).join('')}</tbody></table>` : '<p>Aucun entretien noté.</p>'}
       ${o.pleins && bc.pleins ? `<h2>Carburant</h2>
@@ -388,13 +416,14 @@ function fiche() {
 app.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
-  if (b.dataset.action === 'sync') S.synchroniser();
+  if (b.dataset.retour) retour(b.dataset.retour);
+  else if (b.dataset.action === 'sync') S.synchroniser();
   else if (b.dataset.filtre) { filtre = b.dataset.filtre; historique(); }
-  else if (b.dataset.moto) { S.setMoto(b.dataset.moto); toast(`${S.moto().nom} affichée`); location.hash = '#/'; }
+  else if (b.dataset.moto) { S.setMoto(b.dataset.moto); toast(`${S.moto().nom} affichée`); retour('#/'); }
   else if (b.dataset.action === 'imprimer') { document.title = `Carnet d'entretien ${S.moto().modele || S.moto().nom}`; window.print(); document.title = 'Carnet moto'; }
   else if (b.dataset.par) { par = b.dataset.par; bilan(); }
   else if (b.dataset.suppr && confirm('Supprimer cette ligne du carnet ?')) { S.faire({ op: 'suppr', cle: b.dataset.suppr }); toast('Ligne supprimée'); }
-  else if (b.dataset.action === 'importer' && lu?.entrees.length) { const m = motoPourEcrire(S.moto().id, S.motos()); S.faire({ op: 'import', entrees: lu.entrees.map(e => (m ? { ...e, moto: m } : e)) }); toast(`${lu.entrees.length} lignes ajoutées`); lu = null; location.hash = '#/historique'; }
+  else if (b.dataset.action === 'importer' && lu?.entrees.length) { const m = motoPourEcrire(S.moto().id, S.motos()); S.faire({ op: 'import', entrees: lu.entrees.map(e => (m ? { ...e, moto: m } : e)) }); toast(`${lu.entrees.length} lignes ajoutées`); lu = null; remplacer('#/historique'); }
   else if (b.dataset.action === 'exporter') {
     const url = URL.createObjectURL(new Blob(['\uFEFF' + ecrireCarnet(S.toutes())], { type: 'text/csv;charset=utf-8' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `carnet-moto-${aujourdhui()}.csv` });
@@ -402,9 +431,13 @@ app.addEventListener('click', ev => {
   }
 });
 
+let dernier = -1; // numéro de l'écran affiché (voir profondeur)
 const ECRANS = { '': accueil, historique, bilan, reglages, importer, motos, fiche };
 let ecran = '';
 function route() {
+  // Un nouvel écran (lien, saisie d'adresse) n'a pas encore de numéro : il vient après celui d'où l'on vient.
+  if (history.state?.n == null) history.replaceState({ n: dernier + 1 }, '');
+  dernier = profondeur();
   const [nom, arg] = location.hash.replace(/^#\/?/, '').split('/');
   ecran = ['noter', 'modifier', 'moto'].includes(nom) ? nom : nom in ECRANS ? nom : '';
   if (ecran === 'noter') noter(arg); else if (ecran === 'modifier') modifier(arg); else if (ecran === 'moto') profilMoto(arg); else ECRANS[ecran]();

@@ -4,7 +4,7 @@ App perso (en français, pensée pour Android) : entretien de la moto (graissage
 
 ## Dépôts (compte GitHub `marynedey`)
 - `carnet-moto` (ce dépôt, public pour GitHub Pages) : le code seulement, aucune donnée perso, aucun secret.
-- `carnet-moto-donnees` (privé) : `carnet.csv` (toutes les lignes ; colonne `moto` en plus dès qu'il y a plusieurs motos, vide = la première) et `motos.json` (profils : id, nom, modele, annee, immat, vin ; absent = une seule moto « Ma moto »).
+- `carnet-moto-donnees` (privé) : `carnet.csv` (toutes les lignes ; colonne `garage` (`oui` = fait par un garage, estampille « Garage ») et colonne `moto` en plus dès qu'il y a plusieurs motos, vide = la première) et `motos.json` (profils : id, nom, modele, annee, immat, vin ; absent = une seule moto « Ma moto »).
 
 ## Architecture
 - PWA statique, JavaScript vanilla (modules ES), **pas de build**, pas de dépendance à l'exécution.
@@ -18,9 +18,12 @@ App perso (en français, pensée pour Android) : entretien de la moto (graissage
 | `js/stockage.js` | copie locale, opérations en attente, synchronisation, réglages (`cm.config`, `cm.reglages`) |
 | `js/github.js` | appels API GitHub (repris de `recettes-app`) |
 | `js/app.js` | routeur par ancre et écrans : `#/`, `#/noter/<type>` (dont `autre` : choix de la catégorie, la note dit quoi, prix facultatif, pas de rappel), `#/modifier/<clé>` (toucher une ligne de l'historique ; op `modif`), `#/motos`, `#/moto/<id>` (profil, `nouvelle`), `#/fiche` (carnet pour un acheteur : feuille blanche, `window.print()` → PDF), `#/historique` (filtres = catégories présentes), `#/bilan`, `#/reglages`, `#/importer` |
-| `manifest.webmanifest` | raccourcis (appui long sur l'icône, glissables sur l'écran d'accueil) vers `#/noter/plein`, `graissage`, `nettoyage`, `pression` |
+| `manifest.webmanifest` | raccourcis (appui long sur l'icône, glissables sur l'écran d'accueil) vers `#/noter/plein`, `graissage` (« Chaîne » : une saisie, case « nettoyée aussi » → type `nettoyage`), `pression` |
 | `sw.js` | cache de l'app. Compléter `FICHIERS` quand on ajoute un fichier. |
 | `outils/icones.py` | fabrique les icônes (tailles, zone sûre, coins arrondis) à partir des dessins de `icons/source/` (faits par une IA d'images, fond `#121212`) |
+
+## Navigation
+Les boutons Retour (et la fin d'une saisie) reviennent à l'écran d'où l'on vient (`history.back()`), ou à l'écran parent si l'app a été ouverte directement sur celui-ci (raccourci) : `history.state.n` numérote les écrans de l'app (`retour(parent)`, `remplacer(adresse)` garde le numéro). Une nouvelle saisie met le curseur dans le kilométrage (`autofocus`). Accueil : une ligne « Chaîne » (échéances du graissage et du nettoyage), pression, plein.
 
 ## Design
 Noir et rouge, sobre (demandé : pas de gros texte inutile). Couleurs en variables dans `css/app.css` : fond `#121212`, cartes `#1C1C1C`, encre `#F2F2F2`, texte secondaire `#B5B5B5`, rouge des boutons et barres `#E53935`, texte rouge `#FF6B63`.
